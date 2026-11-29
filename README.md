@@ -116,7 +116,7 @@ Der Parser ist absichtlich **best-effort**:
 ## Installation
 
 Für den normalen Betrieb wird ausschließlich das veröffentlichte Docker-Image
-`ghcr.io/flachzange/fhem-mcp-fork:2.0.0` verwendet. Wähle abhängig vom MCP-Client
+`ghcr.io/flachzange/fhem-mcp-fork:2.1.0` verwendet. Wähle abhängig vom MCP-Client
 einen der beiden Transportwege.
 
 ### a) stdio
@@ -136,7 +136,7 @@ Read-only-Mount auf den FHEM-Config-Ordner:
         "-i",
         "-v",
         "/ABSOLUTER/PFAD/ZU/DEINEN/FHEM/CONFIGS:/config:ro",
-        "ghcr.io/flachzange/fhem-mcp-fork:2.0.0",
+        "ghcr.io/flachzange/fhem-mcp-fork:2.1.0",
         "--config-root",
         "/config",
         "mcp-stdio"

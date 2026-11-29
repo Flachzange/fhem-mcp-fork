@@ -70,6 +70,34 @@ def test_token_boundaries_and_normalized_exact_identifiers():
         "windDirection": ["270", "2026-01-01 00:00:00"]}
 
 
+@pytest.mark.parametrize("stored,search", [
+    ("Kueche", "Küche"), ("Küche", "Kueche"),
+    ("Kueche", "Ku\u0308che"), ("Ku\u0308che", "KUECHE"),
+    ("Öl", "Oel"), ("Waerme", "WÄRME"), ("Straße", "Strasse"),
+])
+def test_umlaut_equivalence_across_selectors(stored, search):
+    row = device(f"Sensor_{stored}", f"Typ{stored}", {f"wert{stored}": "grün"},
+                 room=f"Licht,{stored}", group=stored, alias=f"Mein {stored}")
+    service = LiveDiscovery(lambda: payload([row]))
+    result = service.search(query=search, room=search, group=search,
+                            reading="wert" + search, device_type="Typ" + search)
+    hit, = result["matches"]
+    assert hit["name"] == row["Name"]
+    assert hit["room"] == row["Attributes"]["room"]
+    assert "metadata:alias" in hit["match_evidence"]
+    assert hit["matched_readings"] == {f"wert{stored}": ["grün", "2026-01-01 00:00:00"]}
+
+
+def test_umlaut_camel_case_and_distinct_device_identities():
+    rows = [device("Küche", "dummy"), device("Kueche", "dummy"),
+            device("Monitor", "dummy", {"menüÖlStand": "1"})]
+    service = LiveDiscovery(lambda: payload(rows))
+    for literal, equivalent in [("Küche", "Kueche"), ("Kueche", "Küche")]:
+        assert [m["name"] for m in service.search(literal)["matches"]] == [literal, equivalent]
+    assert service.search(query="oel", reading="menue stand")["matches"][0]["name"] == "Monitor"
+    assert service.search(query="Kuch")["total_matches"] == 0
+
+
 def test_filters_and_ambiguous_names():
     result = discovery().search(room="Basement", group="Windows", reading="contact")
     assert {x["name"] for x in result["matches"]} == {"WindowA", "WindowB"}
