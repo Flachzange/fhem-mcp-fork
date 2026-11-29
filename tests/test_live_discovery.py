@@ -52,6 +52,24 @@ def test_reading_name_and_exact_alias():
     assert "metadata:alias" in cat["match_evidence"]
 
 
+def test_token_boundaries_and_normalized_exact_identifiers():
+    rows = [
+        device("WindowA", "dummy", {"temperature": "20"}),
+        device("Weather", "dummy", {"windDirection": "270", "wind": "W"}),
+        device("Boiler", "dummy", {"WaterTemp": "27.5", "temp": "20", "temperature": "21"}),
+        device("A_B", "dummy"),
+        device("AB", "dummy"),
+    ]
+    service = LiveDiscovery(lambda: payload(rows))
+    assert [m["name"] for m in service.search("wind")["matches"]] == ["Weather"]
+    assert service.search(reading="wind")["total_matches"] == 1
+    assert set(service.search("watertemp")["matches"][0]["matched_readings"]) == {"WaterTemp"}
+    assert set(service.search("WaterTemp")["matches"][0]["matched_readings"]) == {"WaterTemp"}
+    assert service.search("AB")["matches"][0]["name"] == "AB"
+    assert service.search("wind_direction")["matches"][0]["matched_readings"] == {
+        "windDirection": ["270", "2026-01-01 00:00:00"]}
+
+
 def test_filters_and_ambiguous_names():
     result = discovery().search(room="Basement", group="Windows", reading="contact")
     assert {x["name"] for x in result["matches"]} == {"WindowA", "WindowB"}

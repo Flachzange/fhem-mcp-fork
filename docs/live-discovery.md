@@ -3,7 +3,7 @@
 The additive read-only MCP tool `search_live_devices` uses the FHEMWEB endpoint configured by the operator with `--active-runtime-base-url`. It issues the fixed command `jsonlist2 .*` (with CSRF handling and redirects disabled). Search parameters never enter FHEM commands. Existing tools are unchanged. The configDB adapter remains available for saved definitions and automations; it is not used as an authoritative source of live readings.
 
 Arguments (all optional):
-- query: text terms across device name, alias, room, group, module TYPE, model, subType, deviceTypes, comment and actual reading names. All terms must match somewhere; case-insensitive, separator-normalized, camelCase-aware substring matching. No hardcoded capabilities or synonyms.
+- query: text terms across device name, alias, room, group, module TYPE, model, subType, deviceTypes, comment and actual reading names. All terms must match somewhere; case-insensitive exact identifier or complete token matching, with separator and camelCase splitting. Arbitrary prefixes/substrings are not matched (e.g. wind does not match Window). No hardcoded capabilities or synonyms.
 - room / group: one exact assignment per filter.
 - reading: reading-name terms, all on the same reading; requires an actual matching reading.
 - device_type: exact module TYPE.

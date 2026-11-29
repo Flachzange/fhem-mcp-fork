@@ -25,6 +25,7 @@ def normalize(value: str) -> str:
 
 def terms(value: str) -> list[str]:
     # Split normal text and camelCase without a language/device-specific dictionary.
+    value = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", value)
     value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value)
     return list(dict.fromkeys(normalize(v) for v in re.split(r"[\W_]+", value) if normalize(v)))
 
@@ -161,43 +162,61 @@ def match_device(d: Device, query: str, room: str, group: str, reading: str, dev
     query_terms = terms(query)
     reading_terms = terms(reading)
     normalized_reading = normalize(reading)
+    normalized_query = normalize(query)
     fields = {"name": d.name, "type": d.device_type, **d.attributes}
     normalized_fields = {k: normalize(v) for k, v in fields.items()}
     normalized_readings = {k: normalize(k) for k in d.readings}
+
+    def supported(value: str, wanted: list[str], normalized_wanted: str) -> set[str]:
+        # Preserve exact separator/case-insensitive identifiers, otherwise
+        # match complete words, never arbitrary prefixes (wind != window).
+        if wanted and normalize(value) == normalized_wanted:
+            return set(wanted)
+        return set(terms(value)).intersection(wanted)
+
+    field_hits = {k: supported(v, query_terms, normalized_query) for k, v in fields.items()}
+    reading_hits = {k: supported(k, query_terms, normalized_query) for k in d.readings}
     if reading:
-        eligible = [k for k, v in normalized_readings.items() if all(t in v for t in reading_terms)]
+        eligible = [k for k in d.readings if
+                    set(reading_terms) <= supported(k, reading_terms, normalized_reading)]
         if not eligible:
             return None
     else:
         eligible = list(d.readings)
     # Each query term must be supported by actual name/metadata/reading evidence.
     # Terms may span fields (e.g. room + reading). No semantic capability inference.
-    if any(not any(t in v for v in normalized_fields.values()) and
-           not any(t in normalized_readings[k] for k in eligible) for t in query_terms):
+    if any(not any(t in hits for hits in field_hits.values()) and
+           not any(t in reading_hits[k] for k in eligible) for t in query_terms):
         return None
-    matched = [k for k in eligible if reading or any(t in normalized_readings[k] for t in query_terms)]
+    # For an exact reading identifier, do not include unrelated readings
+    # solely because one component of its compound name also occurs there.
+    exact_readings = [k for k in eligible if query and normalized_readings[k] == normalized_query]
+    matched = [k for k in eligible if reading or reading_hits[k]]
+    if exact_readings and not reading:
+        matched = exact_readings
     matched.sort(key=lambda k: (
         -int(bool(normalized_reading) and normalized_readings[k] == normalized_reading),
         -int(bool(query) and normalized_readings[k] == normalize(query)),
-        -sum(t in normalized_readings[k] for t in query_terms),
+        -len(reading_hits[k]),
         k.casefold(), k,
     ))
     evidence = [f"reading:{k}" for k in matched]
-    evidence += [f"metadata:{k}" for k, v in normalized_fields.items()
-                 if any(t in v for t in query_terms)]
+    evidence += [f"metadata:{k}" for k, hits in field_hits.items() if hits]
     if room:
         evidence.append("filter:room")
     if group:
         evidence.append("filter:group")
     if device_type:
         evidence.append("filter:type")
-    if query and normalize(query) in {normalized_fields["name"], normalized_fields.get("alias", "")}:
+    if query and query == d.name:
+        score = 1100
+    elif query and normalized_query in {normalized_fields["name"], normalized_fields.get("alias", "")}:
         score = 1000
     elif matched:
-        score = 500 + max(sum(t in normalized_readings[k] for t in query_terms) for k in matched) * 10
-        if any(normalized_readings[k] == normalize(query) for k in matched):
+        score = 500 + max(len(reading_hits[k]) for k in matched) * 10
+        if any(normalized_readings[k] == normalized_query for k in matched):
             score += 50
-    elif query_terms and all(t in normalized_fields["name"] for t in query_terms):
+    elif query_terms and set(query_terms) <= field_hits["name"]:
         score = 200
     else:
         score = 100
