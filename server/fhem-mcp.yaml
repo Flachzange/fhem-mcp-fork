@@ -1,12 +1,12 @@
 name: fhem-mcp
 display_name: FHEM MCP Server
-version: 0.11.2
+version: 0.11.3
 description: >-
   Read-only MCP server for FHEM configs (Phase 1), including best-effort parsing of
   define/attr/include with source mapping.
 license: GPL-3.0-or-later
-homepage: https://github.com/fhem/fhem-mcp
-repository: https://github.com/fhem/fhem-mcp
+homepage: https://github.com/Flachzange/fhem-mcp-fork
+repository: https://github.com/Flachzange/fhem-mcp-fork
 runtime: stdio
 preferred_variant: docker
 variants:
@@ -19,7 +19,7 @@ variants:
       - -i
       - -v
       - /ABSOLUTER/PFAD/ZU/FHEM/CONFIG:/config:ro
-      - ghcr.io/sidey79/fhem-mcp:0.11.2
+      - ghcr.io/flachzange/fhem-mcp-fork:0.11.3
       - --config-root
       - /config
       - mcp-stdio
