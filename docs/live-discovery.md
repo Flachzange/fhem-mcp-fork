@@ -6,6 +6,7 @@ Arguments (all optional):
 - query: text terms across device name, alias, room, group, module TYPE, model, subType, deviceTypes, comment and actual reading names. All terms must match somewhere; case-insensitive exact identifier or complete token matching, with separator and camelCase splitting. Arbitrary prefixes/substrings are not matched (e.g. wind does not match Window). No hardcoded capabilities or synonyms.
 - room / group: one exact assignment per filter.
 - reading: reading-name terms, all on the same reading; requires an actual matching reading.
+- include_disabled: defaults to false. A device with the exact FHEM attribute `disable=1` is excluded before ranking, counts, facets and pagination. Set true to include it for diagnostics. Direct detail lookup remains available by exact name.
 - device_type: exact module TYPE.
 - limit: 1–50, default 10.
 - cursor: next_cursor from an identical search (same format/facet and filters).
@@ -30,3 +31,5 @@ Response includes source, coverage, snapshot capture time and age, number scanne
 The server caches only projected inventory for 5 seconds per process; errors never fall back to stale snapshots. Pages may use a refreshed snapshot; the cursor is rejected if the query or ordered matched identities change. Values may therefore change across pages. HTTP responses are capped at 32 MiB / 20,000 devices, with 15-second per-request socket timeout; output is bounded to approximately 12 KiB and 50 rows. Oversized or inconsistent inventories are rejected explicitly, not silently treated as complete. Full jsonlist2 also obtains command catalogs internally in FHEM, which are discarded by discovery; actual runtime cost must be assessed on large installations.
 
 The new tool uses the existing bound FHEMWEB endpoint without caller-provided credentials. It assumes the operator's read-only endpoint is accessible from the container (as in the existing local deployment); authenticated endpoints are not supported by this new tool yet.
+
+Device rows include the total visible attribute count, bounded values for matched metadata attributes, and the disable attribute when present. Retrieve additional attributes with get_live_device_compact and attribute_names.

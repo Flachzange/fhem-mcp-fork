@@ -980,20 +980,24 @@ class FhemMcpServer:
     def search_live_devices(self, query: str = "", room: str = "", group: str = "",
                             reading: str = "", device_type: str = "", limit: int = 10,
                             cursor: str | None = None, format: str = "full",
-                            facet: str | None = None) -> dict[str, Any]:
-        return self.live_discovery.search(query, room, group, reading, device_type, limit, cursor, format, facet)
+                            facet: str | None = None, include_disabled: bool = False) -> dict[str, Any]:
+        return self.live_discovery.search(query, room, group, reading, device_type, limit, cursor, format, facet, include_disabled)
 
     def get_live_device_compact(self, device_name: str, reading_names: list[str] | None = None,
-                                limit: int = 100, cursor: str | None = None) -> dict[str, Any]:
+                                limit: int = 100, cursor: str | None = None,
+                                attribute_names: list[str] | None = None) -> dict[str, Any]:
         if not isinstance(device_name, str) or len(device_name) > 256:
             raise ValueError("Live details: invalid device name")
         target = self._validate_live_device_name(device_name)
         if target != device_name:
             raise ValueError("Live details: use the exact device name")
-        selected = validate_selection(reading_names, limit)
+        if attribute_names is not None and reading_names:
+            raise ValueError("Live details: request attributes or readings in separate calls")
+        attributes = attribute_names is not None
+        selected = validate_selection(attribute_names if attributes else reading_names, limit)
         if cursor is not None and (not isinstance(cursor, str) or len(cursor) > 64):
             raise ValueError("Live details: invalid cursor")
-        return compact_live_device(self._fetch_bound_jsonlist2(target), target, selected, limit, cursor)
+        return compact_live_device(self._fetch_bound_jsonlist2(target), target, selected, limit, cursor, attributes)
 
     def get_live_device_http(
         self,

@@ -20,7 +20,8 @@ MAX_VALUE_CHARS = 512
 FACET_FIELDS = ("reading", "room", "group", "device_type")
 FACET_PREVIEW_BYTES = 2000
 COMPACT_COLUMNS = ["name", "type", "alias", "room", "group", "match_evidence", "match_quality",
-                   "matched_readings", "other_reading_names", "reading_count", "omissions"]
+                   "matched_readings", "other_reading_names", "reading_count", "omissions",
+                   "attribute_count", "matched_attributes", "disable"]
 METADATA = ("alias", "room", "group", "model", "subType", "deviceTypes", "comment")
 
 
@@ -99,7 +100,7 @@ class Inventory:
                 readings[key] = (reading_value, timestamp)
             devices.append(Device(
                 name, text(internals.get("TYPE"), "TYPE"),
-                {k: text(attrs[k], k) for k in METADATA if k in attrs and attrs[k] is not None},
+                {k: text(v, k) for k, v in attrs.items() if v is not None},
                 readings,
             ))
         return cls(devices, datetime.now(timezone.utc).isoformat(), monotonic())
@@ -150,6 +151,12 @@ class Match:
             "omitted_reading_names": len(names) - len(displayed_names),
             "omitted_matched_readings": len(self.reading_names) - len(chosen),
         }
+        matched_keys = {item.removeprefix("metadata:") for item in self.evidence if item.startswith("metadata:")}
+        result["attribute_count"] = len(d.attributes)
+        result["matched_attributes"] = {k: clipped(d.attributes[k]) for k in METADATA
+                                        if k in matched_keys and k in d.attributes}
+        if "disable" in d.attributes:
+            result["disable"] = clipped(d.attributes["disable"])
         for k in ("alias", "room", "group"):
             if d.attributes.get(k):
                 result[k] = clipped(d.attributes[k])
@@ -157,7 +164,7 @@ class Match:
             result["truncated_reading_values"] = clipped_values
         if len(self.evidence) > 8:
             result["omitted_match_evidence"] = len(self.evidence) - 8
-        shortened = [k for k in ("alias", "room", "group") if len(d.attributes.get(k, "")) > MAX_VALUE_CHARS]
+        shortened = [k for k in sorted({"alias", "room", "group", "disable", *result["matched_attributes"]}) if len(d.attributes.get(k, "")) > MAX_VALUE_CHARS]
         if shortened:
             result["truncated_metadata"] = shortened
         return result
@@ -170,7 +177,7 @@ class Match:
         return [r["name"], r["type"], r.get("alias"), r.get("room"), r.get("group"),
                 r["match_evidence"], r["match_quality"], r["matched_readings"],
                 [] if r["matched_readings"] else r["reading_names"],
-                r["reading_count"], omissions]
+                r["reading_count"], omissions, r["attribute_count"], r["matched_attributes"], r.get("disable")]
 
 
 def match_device(d: Device, query: str, room: str, group: str, reading: str, device_type: str) -> Match | None:
@@ -182,7 +189,7 @@ def match_device(d: Device, query: str, room: str, group: str, reading: str, dev
     reading_terms = terms(reading)
     normalized_reading = normalize(reading)
     normalized_query = normalize(query)
-    fields = {"name": d.name, "type": d.device_type, **d.attributes}
+    fields = {"name": d.name, "type": d.device_type, **{k: d.attributes[k] for k in METADATA if k in d.attributes}}
     normalized_fields = {k: normalize(v) for k, v in fields.items()}
     normalized_readings = {k: normalize(k) for k in d.readings}
 
@@ -346,7 +353,7 @@ class LiveDiscovery:
 
     def search(self, query: str = "", room: str = "", group: str = "", reading: str = "",
                device_type: str = "", limit: int = 10, cursor: str | None = None,
-               format: str = "full", facet: str | None = None) -> dict:
+               format: str = "full", facet: str | None = None, include_disabled: bool = False) -> dict:
         selectors = (query, room, group, reading, device_type)
         if any(not isinstance(v, str) or len(v) > 200 or (v and not normalize(v)) for v in selectors):
             raise ValueError("Live discovery: selectors must be text up to 200 characters")
@@ -354,8 +361,10 @@ class LiveDiscovery:
             raise ValueError("Live discovery: limit must be between 1 and 50")
         if format not in ("full", "compact") or (facet is not None and facet not in FACET_FIELDS):
             raise ValueError("Live discovery: invalid format or facet")
+        if type(include_disabled) is not bool:
+            raise ValueError("Live discovery: include_disabled must be boolean")
         inv = self.inventory()
-        matches = [m for d in inv.devices if
+        matches = [m for d in inv.devices if (include_disabled or d.attributes.get("disable") != "1") and
                    (m := match_device(d, query, room, group, reading, device_type)) is not None]
         matches.sort(key=lambda m: (-m.score, m.device.name.casefold(), m.device.name))
         counts = facet_counts(matches)
@@ -364,19 +373,20 @@ class LiveDiscovery:
             "coverage": "Devices and readings visible to the configured FHEMWEB endpoint; ignored/hidden or unauthorized data may be absent.",
             "captured_at_utc": inv.captured_at,
             "snapshot_age_seconds": round(monotonic() - inv.captured_monotonic, 3),
+            "include_disabled": include_disabled,
             "scanned_devices": len(inv.devices),
             "total_matches": len(matches),
         }
         if facet is not None:
             counter = counts[facet]
             names = sorted(counter, key=lambda n: (n.casefold(), n))
-            fingerprint = fingerprint_for([selectors, "facet", facet, names])
+            fingerprint = fingerprint_for([selectors, include_disabled, "facet", facet, names])
             offset = page_offset(cursor, fingerprint, len(names))
             result.update(facet=facet, total_facet_values=len(names),
                           columns=["value", "device_count"])
             return append_page(result, "entries", [[n, counter[n]] for n in names],
                                offset, limit, fingerprint)
-        fingerprint = fingerprint_for([selectors, format, [m.device.name for m in matches]])
+        fingerprint = fingerprint_for([selectors, include_disabled, format, [m.device.name for m in matches]])
         offset = page_offset(cursor, fingerprint, len(matches))
         result.update(facets=facet_preview(counts), reading_value_format=["value", "fhem_timestamp"])
         if format == "compact":
