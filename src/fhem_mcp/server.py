@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 from .models import FhemAttribute, FhemDevice, FhemEvent
 from .configdb import ConfigDB, SOURCE as CONFIGDB_SOURCE
+from .live_discovery import LiveDiscovery, MAX_RESPONSE_BYTES
 from .output_mapper import device_to_compact, rows_to_table
 from .output_models import LiveGetResultDto, LiveSetResultDto, RawLogPageDto, ResponseMetaDto
 from .parser import FhemConfigParser, IncludeDirective
@@ -64,6 +65,7 @@ class FhemMcpServer:
         if active_runtime_base_url is not None:
             self._validate_live_base_url(active_runtime_base_url)
         self.active_runtime_base_url = active_runtime_base_url
+        self.live_discovery = LiveDiscovery(self._fetch_live_inventory)
 
     def _database_source(self, relative_path: str | None) -> ConfigDB | None:
         if relative_path == CONFIGDB_SOURCE:
@@ -358,6 +360,8 @@ class FhemMcpServer:
         username: str | None,
         password: str | None,
         ssl_context: SSLContext | None,
+        *,
+        max_bytes: int | None = None,
     ) -> str:
         request = Request(request_url, method="GET")
         self._request_with_optional_auth(request, username, password)
@@ -366,7 +370,9 @@ class FhemMcpServer:
             handlers.append(HTTPSHandler(context=ssl_context))
         opener = build_opener(*handlers)
         with opener.open(request, timeout=timeout_seconds) as response:
-            payload = response.read()
+            payload = response.read() if max_bytes is None else response.read(max_bytes + 1)
+        if max_bytes is not None and len(payload) > max_bytes:
+            raise ValueError("Live discovery: HTTP inventory exceeds response limit")
         return payload.decode("utf-8", errors="replace")
 
     @staticmethod
@@ -950,6 +956,26 @@ class FhemMcpServer:
             "log_patterns": log_patterns,
             "current_logfiles": current_logfiles,
         }
+
+    def _fetch_live_inventory(self) -> str:
+        # The endpoint is operator-bound. All search input stays local.
+        if self.active_runtime_base_url is None:
+            raise ValueError("Live discovery requires --active-runtime-base-url")
+        base_url = self.active_runtime_base_url
+        timeout = 15.0
+        token = self._fetch_fwcsrf_http_no_redirects(base_url, timeout, None, None, None)
+        query = [f"cmd={quote_plus('jsonlist2 .*')}", "XHR=1"]
+        if token:
+            query.append(f"fwcsrf={quote_plus(token)}")
+        return self._http_get_text_no_redirects(
+            self._build_live_request(base_url, query), timeout, None, None, None,
+            max_bytes=MAX_RESPONSE_BYTES,
+        )
+
+    def search_live_devices(self, query: str = "", room: str = "", group: str = "",
+                            reading: str = "", device_type: str = "", limit: int = 10,
+                            cursor: str | None = None) -> dict[str, Any]:
+        return self.live_discovery.search(query, room, group, reading, device_type, limit, cursor)
 
     def get_live_device_http(
         self,

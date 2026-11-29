@@ -77,6 +77,15 @@ def _build_parser() -> argparse.ArgumentParser:
     list_live_logs.add_argument("--ca-file", default=None, help="Optional CA bundle file for HTTPS verification")
     list_live_logs.add_argument("--ca-path", default=None, help="Optional CA directory for HTTPS verification")
 
+    discovery = sub.add_parser("search_live_devices", help="Search live devices and arbitrary reading names")
+    discovery.add_argument("query", nargs="?", default="")
+    discovery.add_argument("--room", default="")
+    discovery.add_argument("--group", default="")
+    discovery.add_argument("--reading", default="")
+    discovery.add_argument("--device-type", default="")
+    discovery.add_argument("--limit", type=int, default=10)
+    discovery.add_argument("--cursor", default=None)
+
     live_device = sub.add_parser(
         "get_live_device_http",
         help="Get one authoritative live device snapshot via FHEM HTTP jsonlist2",
@@ -247,6 +256,9 @@ def main() -> None:
             args.ca_file,
             args.ca_path,
         )
+    elif args.command == "search_live_devices":
+        result = server.search_live_devices(args.query, args.room, args.group, args.reading,
+                                            args.device_type, args.limit, args.cursor)
     elif args.command == "get_live_device_http":
         result = server.get_live_device_http(
             args.base_url,
