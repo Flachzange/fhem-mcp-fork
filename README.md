@@ -1,5 +1,7 @@
 # FHEM MCP Server
 
+Fork of [sidey79/fhem-mcp](https://github.com/sidey79/fhem-mcp) for local FHEM AI integration. See [fork architecture and roadmap](docs/fork-roadmap.md). Stable images are published from `main`; integration images use the `testing` tag. The current production deployment remains separate until the fork is validated.
+
 Ein sicherheitsorientierter MCP-Server, der FHEM-Konfigurationen und ausgewählte Laufzeitdaten sicher für AI-Agenten zugänglich macht. Die Architektur trennt statische Quelldateien bewusst vom autoritativen Zustand einer laufenden FHEM-Instanz.
 
 ## Architektur
@@ -114,7 +116,7 @@ Der Parser ist absichtlich **best-effort**:
 ## Installation
 
 Für den normalen Betrieb wird ausschließlich das veröffentlichte Docker-Image
-`ghcr.io/sidey79/fhem-mcp:0.11.2` verwendet. Wähle abhängig vom MCP-Client
+`ghcr.io/flachzange/fhem-mcp-fork:0.11.3` verwendet. Wähle abhängig vom MCP-Client
 einen der beiden Transportwege.
 
 ### a) stdio
@@ -134,7 +136,7 @@ Read-only-Mount auf den FHEM-Config-Ordner:
         "-i",
         "-v",
         "/ABSOLUTER/PFAD/ZU/DEINEN/FHEM/CONFIGS:/config:ro",
-        "ghcr.io/sidey79/fhem-mcp:0.11.2",
+        "ghcr.io/flachzange/fhem-mcp-fork:0.11.3",
         "--config-root",
         "/config",
         "mcp-stdio"

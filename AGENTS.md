@@ -62,3 +62,27 @@ Branch and PR rules:
 Release tagging rules:
 - Docker image tags must align with `pyproject.toml` version.
 - `latest` is mutable and only updated from `main` after successful CI.
+
+
+## Fork architecture and development policy
+
+Upstream: https://github.com/sidey79/fhem-mcp
+Fork: https://github.com/Flachzange/fhem-mcp-fork
+
+- Keep upstream interfaces backward compatible; prefer additive adapters and tools.
+- Source View supports files and, once implemented, read-only configDB. Saved configuration is not live state. Preserve source provenance; do not invent file/line locations for database records.
+- Runtime View is authoritative for current device readings and timestamps. Use passive, operator-bound FHEM HTTP for new discovery tools. History View will use DbLog, with explicit logging coverage and time ranges.
+- Database connections must use operator-provided credentials, SELECT-only accounts and parameterized, bounded queries. Never expose arbitrary SQL, Perl or FHEM command execution to an agent.
+- Discover arbitrary reading names, not a mandatory capability catalog. No per-device hardcoded lookup rules. Separate deterministic retrieval from LLM interpretation.
+- Keep tool schemas small; preserve reading names, values and timestamps; report truncation, freshness, match evidence and failures explicitly. Do not claim absence based on incomplete search.
+- Keep n8n focused on orchestration and Signal integration; no additional database or TrueNAS host OS modifications for the fork.
+- All new functionality must have regression fixtures; do not contact production FHEM or production databases in CI. Existing active GET/SET opt-in remains unchanged and disabled in this project's deployment.
+
+## Fork branches and images
+
+- main: stable releases, version tag and latest.
+- testing: integration and TrueNAS evaluation; publish testing and commit-specific tags, never latest or a stable version tag.
+- feature/*: changes reviewed via PR into testing; run tests and Docker smoke tests without publishing.
+- Promote tested changes from testing to main by PR. Version bumps follow the upstream SemVer policy and must synchronize pyproject.toml, MCP serverInfo, deployment manifest, Compose and documented image examples.
+- Fork images: ghcr.io/flachzange/fhem-mcp-fork. Tests must exercise the locally built image, not a downloaded upstream image.
+- Keep dependency updates reviewable; do not auto-merge them. Version synchronization is a required part of each feature/dependency PR.

@@ -5,18 +5,14 @@
   ],
   "packageRules": [
     {
-      "description": "Patch updates are merged automatically",
-      "matchUpdateTypes": ["patch"],
-      "automerge": true
-    },
-    {
-      "matchManagers": ["pep621"],
-      "bumpVersion": "patch"
-    },
-    {
-      "matchManagers": ["dockerfile"],
-      "matchPackageNames": ["python"],
-      "addLabels": ["bump-project-version"]
+      "description": "Dependency updates require review and synchronized version bump",
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "automerge": false
     }
   ]
 }
