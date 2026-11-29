@@ -34,9 +34,9 @@ def test_compact_fresh_exact_and_selected():
         result = s.get_live_device_compact("ExampleSensor", ["arbitraryReading", "state", "optional", "ArbitraryReading"])
         assert result["found"] and result["type"] == "dummy"
         assert result["readings"] == {
-            "arbitraryReading": ["004.20", "2026-01-01 00:00:00"],
-            "state": ["", "2026-01-01 00:00:00"],
-            "optional": [None, "2026-01-01 00:00:00"]}
+            "arbitraryReading": {"value": "004.20", "fhem_updated_at": "2026-01-01 00:00:00"},
+            "state": {"value": "", "fhem_updated_at": "2026-01-01 00:00:00"},
+            "optional": {"value": None, "fhem_updated_at": "2026-01-01 00:00:00"}}
         assert result["missing_readings"] == ["ArbitraryReading"]
         assert result["metadata"] == {"alias": "Example", "room": "Sample"}
         assert not any(x in json.dumps(result) for x in ("private definition", "private attribute", "PossibleSets", "PossibleAttrs"))
@@ -71,7 +71,7 @@ def test_pagination_and_budget_with_unicode():
             assert result["omitted_reading_count"] == 110 - result["count"]
             assert result["remaining_selected_count"] == 110 - len(seen)
             assert all(v["value_chars"] == 2000 for v in result["truncated_readings"].values())
-            assert all(len(v[0]) == 1024 for v in result["readings"].values())
+            assert all(len(v["value"]) == 1024 for v in result["readings"].values())
             cursor = result["next_cursor"]
             if cursor is None:
                 assert not result["truncated"]
@@ -120,9 +120,16 @@ def test_dispatch_schema_and_legacy_unchanged():
     assert schemas["get_live_device_compact"]["required"] == ["device_name"]
     assert "base_url" not in schemas["get_live_device_compact"]["properties"]
     assert "base_url" in schemas["get_live_device_http"]["properties"]
-    with patch.object(stdio.backend, "_fetch_bound_jsonlist2", return_value=payload(row())):
+    device = row(readings={"example": "2026-01-01 09:15:00", "untimed": ""})
+    del device["Readings"]["untimed"]["Time"]
+    with patch.object(stdio.backend, "_fetch_bound_jsonlist2", return_value=payload(device)):
         result = stdio._handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "get_live_device_compact", "arguments": {"device_name": "ExampleSensor"}}})
-        assert json.loads(result["result"]["content"][0]["text"])["found"]
+        details = json.loads(result["result"]["content"][0]["text"])
+        assert "reading_value_format" not in details
+        assert details["readings"] == {
+            "example": {"value": "2026-01-01 09:15:00", "fhem_updated_at": "2026-01-01 00:00:00"},
+            "untimed": {"value": "", "fhem_updated_at": None},
+        }
     with pytest.raises(ValueError, match="active-runtime-base-url"):
         stdio.backend.get_live_device_compact("ExampleSensor")

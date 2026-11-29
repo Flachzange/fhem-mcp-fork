@@ -78,7 +78,6 @@ def compact_live_device(raw: str, device_name: str, reading_names: list[str],
         "selected_reading_count": len(selected),
         "missing_readings": missing,
         "readings": {},
-        "reading_value_format": ["value", "fhem_timestamp"],
         "truncated_readings": {},
         "count": 0,
         "omitted_reading_count": len(names),
@@ -92,8 +91,10 @@ def compact_live_device(raw: str, device_name: str, reading_names: list[str],
     # page counters and cursor are included in the exact serialization bound.
     for name in selected[offset:offset + limit]:
         value, timestamp = device.readings[name]
-        clipped = [value[:MAX_VALUE_CHARS] if value is not None else None,
-                   timestamp[:MAX_TIMESTAMP_CHARS] if timestamp is not None else None]
+        clipped = {
+            "value": value[:MAX_VALUE_CHARS] if value is not None else None,
+            "fhem_updated_at": timestamp[:MAX_TIMESTAMP_CHARS] if timestamp is not None else None,
+        }
         truncation = {}
         if value is not None and len(value) > MAX_VALUE_CHARS:
             truncation["value_chars"] = len(value)
