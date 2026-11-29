@@ -137,3 +137,48 @@ def test_unconfigured_source(monkeypatch):
     with pytest.raises(ValueError, match="not configured"):
         backend.list_devices("configdb")
     assert isinstance(backend.list_devices("fhem.cfg"), list)
+
+
+def test_real_mariadb_version_join_and_select_only(monkeypatch):
+    import os
+    port = os.environ.get("FHEM_MCP_TEST_MARIADB_PORT")
+    if not port:
+        pytest.skip("isolated MariaDB CI service not configured")
+    settings = {"host": "127.0.0.1", "port": int(port),
+                "database": "configDB", "charset": "utf8mb4", "autocommit": True}
+    admin = pymysql.connect(**settings, user="root", password="ci-fixture-only")
+    try:
+        with admin.cursor() as cur:
+            cur.execute("CREATE TABLE fhemversions (VERSION INT, VERSIONUUID CHAR(50), VERSIONTAG CHAR(50))")
+            cur.execute("CREATE TABLE fhemconfig (COMMAND VARCHAR(32), DEVICE VARCHAR(64), P1 VARCHAR(64), P2 TEXT, VERSION INT, VERSIONUUID CHAR(50))")
+            cur.executemany("INSERT INTO fhemversions VALUES (%s,%s,%s)", [(0, "current", ""), (1, "old", ""), (-1, "temp", "")])
+            # Insert in reverse order so the adapter must use the ordinal, not insertion order.
+            cur.executemany("INSERT INTO fhemconfig VALUES (%s,%s,%s,%s,%s,%s)", list(reversed(ROWS)) + [
+                ("define", "old_device", "dummy", "obsolete", 0, "old"),
+                ("define", "temp_device", "dummy", "temporary", 0, "temp"),
+                ("attr", "Buderus", "alias", "Heizung Süd", 8, "current"),
+            ])
+            cur.execute("CREATE USER 'mcp_fixture'@'%' IDENTIFIED BY 'fixture-reader-only'")
+            cur.execute("GRANT SELECT ON configDB.fhemconfig TO 'mcp_fixture'@'%'")
+            cur.execute("GRANT SELECT ON configDB.fhemversions TO 'mcp_fixture'@'%'")
+    finally:
+        admin.close()
+    monkeypatch.setenv("FHEM_MCP_CONFIGDB_HOST", settings["host"])
+    monkeypatch.setenv("FHEM_MCP_CONFIGDB_PORT", port)
+    monkeypatch.setenv("FHEM_MCP_CONFIGDB_DATABASE", "configDB")
+    monkeypatch.setenv("FHEM_MCP_CONFIGDB_USER", "mcp_fixture")
+    monkeypatch.setenv("FHEM_MCP_CONFIGDB_PASSWORD", "fixture-reader-only")
+    monkeypatch.delenv("FHEM_MCP_CONFIGDB_PASSWORD_FILE", raising=False)
+    db = ConfigDB.from_env()
+    assert db is not None
+    snapshot = db.snapshot()
+    assert set(snapshot.devices) == {"Buderus", "cat"}
+    assert snapshot.devices["Buderus"].attributes["alias"].p2 == "Heizung Süd"
+    assert snapshot.devices["Buderus"].attributes["comment"].p2 == "first\nsecond;;"
+    reader = pymysql.connect(**settings, user="mcp_fixture", password="fixture-reader-only")
+    try:
+        with reader.cursor() as cur:
+            with pytest.raises(pymysql.MySQLError):
+                cur.execute("DELETE FROM fhemconfig WHERE 1=0")
+    finally:
+        reader.close()

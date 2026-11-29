@@ -7,6 +7,7 @@ services:
       - --host=0.0.0.0
       - --port=8000
       - --no-stateless
+      - --pass-environment
       - --
       - fhem-mcp
       - --config-root

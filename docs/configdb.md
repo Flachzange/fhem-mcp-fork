@@ -15,7 +15,7 @@ Set environment variables on the MCP container (not the n8n agent):
 | FHEM_MCP_CONFIGDB_PASSWORD | Password (or password file, not both) |
 | FHEM_MCP_CONFIGDB_PASSWORD_FILE | Path to mounted read-only password file |
 
-Retain existing --config-root, HTTP endpoint and proxy configuration. The MCP subprocess inherits the container environment. Use a restricted database account with SELECT on configDB.fhemconfig and configDB.fhemversions only, scoped to the allowed client host. Do not grant write privileges, file access or access to fhemstate, saved files or DbLog for this adapter. No schema changes or writes are required.
+Retain existing --config-root and HTTP endpoint. With mcp-proxy 0.12.0, add `--pass-environment` **before** the `--` separator in the proxy command to pass container environment variables to the MCP subprocess. The fork's sample Compose already includes this option. Use a restricted database account with SELECT on configDB.fhemconfig and configDB.fhemversions only, scoped to the allowed client host. Do not grant write privileges, file access or access to fhemstate, saved files or DbLog for this adapter. No schema changes or writes are required.
 
 ## Existing tools
 
