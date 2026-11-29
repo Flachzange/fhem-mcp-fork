@@ -130,7 +130,9 @@ class Match:
             values[name] = [clipped(value), clipped(timestamp, 128)]
             if (value is not None and len(value) > MAX_VALUE_CHARS) or (timestamp is not None and len(timestamp) > 128):
                 clipped_values.append(name)
-        displayed_names = list(dict.fromkeys(chosen + names))[:MAX_READING_NAMES]
+        # Values already identify the matching readings. Do not fill the remaining
+        # name budget with unrelated readings unless discovery found no reading hit.
+        displayed_names = chosen if chosen else names[:MAX_READING_NAMES]
         result = {
             "name": d.name, "type": d.device_type,
             "match_evidence": self.evidence[:8],
@@ -213,9 +215,11 @@ def match_device(d: Device, query: str, room: str, group: str, reading: str, dev
     elif query and normalized_query in {normalized_fields["name"], normalized_fields.get("alias", "")}:
         score = 1000
     elif matched:
-        score = 500 + max(len(reading_hits[k]) for k in matched) * 10
+        score = 500 + min(49, max(len(reading_hits[k]) for k in matched) * 10)
         if any(normalized_readings[k] == normalized_query for k in matched):
             score += 50
+        if reading and any(normalized_readings[k] == normalized_reading for k in matched):
+            score += 100
     elif query_terms and set(query_terms) <= field_hits["name"]:
         score = 200
     else:

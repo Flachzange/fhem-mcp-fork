@@ -78,6 +78,33 @@ def test_filters_and_ambiguous_names():
     assert discovery().search("Window", device_type="MATTERDevice")["total_matches"] == 1
 
 
+def test_explicit_reading_filter_ranks_exact_names_first():
+    rows = [
+        device("A_automated", "DOIF", {"e_sensor_temperature": "20"}, room="Basement"),
+        device("Z_sensor", "EnOcean", {"temperature": "20", "humidity": "45"}, room="Basement"),
+        device("B_calculated", "DOIF", {"temperature": "21"}, room="Basement"),
+    ]
+    result = LiveDiscovery(lambda: payload(rows)).search(room="Basement", reading="temperature")
+    assert [m["name"] for m in result["matches"]] == ["B_calculated", "Z_sensor", "A_automated"]
+    sensor = result["matches"][1]
+    assert sensor["reading_names"] == ["temperature"]
+    assert sensor["reading_count"] == 2
+    assert sensor["omitted_reading_names"] == 1
+    assert result["total_matches"] == 3
+
+
+def test_compact_names_without_losing_identity_discovery():
+    rows = [device("Sensor", "dummy", {"temperature": "20", "humidity": "45", "state": "ok"}, alias="RoomSensor")]
+    service = LiveDiscovery(lambda: payload(rows))
+    exact = service.search("temperature")["matches"][0]
+    assert exact["reading_names"] == ["temperature"]
+    assert exact["omitted_reading_names"] == 2
+    identity = service.search("RoomSensor")["matches"][0]
+    assert identity["reading_names"] == ["humidity", "state", "temperature"]
+    assert identity["omitted_reading_names"] == 0
+    assert identity["matched_readings"] == {}
+
+
 def test_pagination_and_cache():
     with patch("fhem_mcp.live_discovery.monotonic", return_value=10):
         fetch = lambda: payload()
@@ -107,7 +134,8 @@ def test_explicit_omissions_and_output_bound():
     result = LiveDiscovery(lambda: payload(rows)).search("temperature")
     match = result["matches"][0]
     assert match["matched_reading_count"] == 40
-    assert match["omitted_reading_names"] == 16
+    assert match["omitted_reading_names"] == 32
+    assert set(match["reading_names"]) == set(match["matched_readings"])
     assert match["omitted_matched_readings"] == 32
     assert len(match["truncated_reading_values"]) == 8
     assert len(json.dumps(result, ensure_ascii=False).encode()) <= 12000
