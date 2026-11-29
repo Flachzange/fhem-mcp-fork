@@ -131,7 +131,7 @@ class SearchLiveDevicesArgs(StrictModel):
     query: str = Field(default="", max_length=200, description="Search actual device names, aliases, metadata and reading names. Use short terms; all terms must match. Empty lists visible devices.")
     room: str = Field(default="", max_length=200, description="Exact FHEM room assignment. Use this for a known room instead of putting it in query.")
     group: str = Field(default="", max_length=200, description="Exact FHEM group assignment, if known.")
-    reading: str = Field(default="", max_length=200, description="Actual reading-name search, all terms on the same reading. Use for a sought property; exact or token matches return values and timestamps.")
+    reading: str = Field(default="", max_length=200, description="Filter by reading name. All terms must match the same name. To find a desired value, select the property here and check its returned value in matched_readings.")
     device_type: str = Field(default="", max_length=200, description="Optional exact FHEM module TYPE")
     limit: int = Field(default=10, ge=1, le=50)
     cursor: str | None = Field(default=None, max_length=64, description="Use next_cursor with identical filters and format or facet")
@@ -178,7 +178,17 @@ TOOL_DEFINITIONS: dict[str, tuple[str, type[BaseModel]]] = {
     "read_live_config_http": ("Read one live FHEM config via HTTP cmd=style edit", ReadLiveConfigHttpArgs),
     "read_live_log_http": ("Read live FHEM log via HTTP with optional filters", ReadLiveLogHttpArgs),
     "list_live_logs_http": ("List live FHEM logs via HTTP jsonlist2 TYPE=FileLog", ListLiveLogsHttpArgs),
-    "search_live_devices": ("Discover live FHEM devices and actual reading names. Prefer structured room/group/reading filters for area/property queries; query searches short names, aliases and metadata/reading tokens. Use format=compact for broad searches. Returned matched readings already include values and timestamps; no redundant detail call needed. Facets summarize ALL matches, including later pages; use facet=reading/room/group/device_type to explore actual names and refine. Ranking is lexical evidence, not measurement relevance. Follow next_cursor or refine when truncated; use exact device/reading names for detail queries.", SearchLiveDevicesArgs),
+    "search_live_devices": (
+        "Discover live devices and readings. Use short query terms for names, aliases and metadata or reading tokens. "
+        "Use structured room/group/reading filters for area or property searches. "
+        "Each matched_readings entry gives a value and timestamp from the device in that row. "
+        "A reference to another device in a reading name establishes no state for the referenced device. "
+        "If a relevant device lists a property only in reading_names (other_reading_names in compact rows), "
+        "search again with that name as the reading filter to retrieve its value. "
+        "Use compact format for broad searches. Facets cover all matches; explore names with facet=reading/room/group/device_type. "
+        "Ranking reflects lexical evidence. Follow next_cursor or refine a truncated search. Use exact names for detail queries.",
+        SearchLiveDevicesArgs,
+    ),
     "get_live_device_compact": ("Read details for one exact FHEM device. Each reading contains value (reading content) and fhem_updated_at (FHEM update time). Optional exact reading names; bounded pages with explicit missing names and truncation. No command catalogs or raw definitions.", CompactLiveDeviceArgs),
     "get_live_device_http": ("Get one authoritative live FHEM device snapshot via HTTP jsonlist2", GetLiveDeviceHttpArgs),
     "run_live_get_http": ("Phase 2: run one device-specific FHEM GET when globally enabled", RunLiveGetHttpArgs),
