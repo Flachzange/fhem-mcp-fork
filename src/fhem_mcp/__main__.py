@@ -86,6 +86,12 @@ def _build_parser() -> argparse.ArgumentParser:
     discovery.add_argument("--limit", type=int, default=10)
     discovery.add_argument("--cursor", default=None)
 
+    compact = sub.add_parser("get_live_device_compact", help="Read compact current details for one exact device")
+    compact.add_argument("device_name")
+    compact.add_argument("--reading", dest="reading_names", action="append", default=[])
+    compact.add_argument("--limit", type=int, default=100)
+    compact.add_argument("--cursor", default=None)
+
     live_device = sub.add_parser(
         "get_live_device_http",
         help="Get one authoritative live device snapshot via FHEM HTTP jsonlist2",
@@ -259,6 +265,8 @@ def main() -> None:
     elif args.command == "search_live_devices":
         result = server.search_live_devices(args.query, args.room, args.group, args.reading,
                                             args.device_type, args.limit, args.cursor)
+    elif args.command == "get_live_device_compact":
+        result = server.get_live_device_compact(args.device_name, args.reading_names, args.limit, args.cursor)
     elif args.command == "get_live_device_http":
         result = server.get_live_device_http(
             args.base_url,

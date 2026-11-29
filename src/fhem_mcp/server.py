@@ -21,6 +21,7 @@ from typing import Any, Literal
 from .models import FhemAttribute, FhemDevice, FhemEvent
 from .configdb import ConfigDB, SOURCE as CONFIGDB_SOURCE
 from .live_discovery import LiveDiscovery, MAX_RESPONSE_BYTES
+from .live_details import compact_live_device, validate_selection
 from .output_mapper import device_to_compact, rows_to_table
 from .output_models import LiveGetResultDto, LiveSetResultDto, RawLogPageDto, ResponseMetaDto
 from .parser import FhemConfigParser, IncludeDirective
@@ -372,7 +373,7 @@ class FhemMcpServer:
         with opener.open(request, timeout=timeout_seconds) as response:
             payload = response.read() if max_bytes is None else response.read(max_bytes + 1)
         if max_bytes is not None and len(payload) > max_bytes:
-            raise ValueError("Live discovery: HTTP inventory exceeds response limit")
+            raise ValueError("Live runtime: HTTP response exceeds size limit")
         return payload.decode("utf-8", errors="replace")
 
     @staticmethod
@@ -958,13 +959,17 @@ class FhemMcpServer:
         }
 
     def _fetch_live_inventory(self) -> str:
-        # The endpoint is operator-bound. All search input stays local.
+        return self._fetch_bound_jsonlist2()
+
+    def _fetch_bound_jsonlist2(self, device_name: str | None = None) -> str:
+        # The only variable command component is a validated literal device name.
         if self.active_runtime_base_url is None:
-            raise ValueError("Live discovery requires --active-runtime-base-url")
+            raise ValueError("Live runtime access requires --active-runtime-base-url")
+        target = ".*" if device_name is None else self._validate_live_device_name(device_name)
         base_url = self.active_runtime_base_url
         timeout = 15.0
         token = self._fetch_fwcsrf_http_no_redirects(base_url, timeout, None, None, None)
-        query = [f"cmd={quote_plus('jsonlist2 .*')}", "XHR=1"]
+        query = [f"cmd={quote_plus(f'jsonlist2 {target}')}", "XHR=1"]
         if token:
             query.append(f"fwcsrf={quote_plus(token)}")
         return self._http_get_text_no_redirects(
@@ -976,6 +981,18 @@ class FhemMcpServer:
                             reading: str = "", device_type: str = "", limit: int = 10,
                             cursor: str | None = None) -> dict[str, Any]:
         return self.live_discovery.search(query, room, group, reading, device_type, limit, cursor)
+
+    def get_live_device_compact(self, device_name: str, reading_names: list[str] | None = None,
+                                limit: int = 100, cursor: str | None = None) -> dict[str, Any]:
+        if not isinstance(device_name, str) or len(device_name) > 256:
+            raise ValueError("Live details: invalid device name")
+        target = self._validate_live_device_name(device_name)
+        if target != device_name:
+            raise ValueError("Live details: use the exact device name")
+        selected = validate_selection(reading_names, limit)
+        if cursor is not None and (not isinstance(cursor, str) or len(cursor) > 64):
+            raise ValueError("Live details: invalid cursor")
+        return compact_live_device(self._fetch_bound_jsonlist2(target), target, selected, limit, cursor)
 
     def get_live_device_http(
         self,

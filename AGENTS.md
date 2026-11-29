@@ -69,6 +69,7 @@ Release tagging rules:
 Upstream: https://github.com/sidey79/fhem-mcp
 Fork: https://github.com/Flachzange/fhem-mcp-fork
 
+- The FHEM MCP server must remain installation-agnostic. Installation-specific knowledge must be discovered dynamically from FHEM configuration, runtime data and historical records, never hardcoded into the implementation. The maintainer's installation is a validation environment, not an architectural specification.
 - Keep upstream interfaces backward compatible; prefer additive adapters and tools.
 - Source View supports files and, once implemented, read-only configDB. Saved configuration is not live state. Preserve source provenance; do not invent file/line locations for database records.
 - Runtime View is authoritative for current device readings and timestamps. Use passive, operator-bound FHEM HTTP for new discovery tools. History View will use DbLog, with explicit logging coverage and time ranges.

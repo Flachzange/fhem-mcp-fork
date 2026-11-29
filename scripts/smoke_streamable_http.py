@@ -60,6 +60,7 @@ tools, _ = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}
 tool_names = {tool["name"] for tool in tools["result"]["tools"]}  # type: ignore[index]
 assert "list_config_files" in tool_names, tool_names
 assert "search_live_devices" in tool_names, tool_names
+assert "get_live_device_compact" in tool_names, tool_names
 
 result, _ = post(
     {
