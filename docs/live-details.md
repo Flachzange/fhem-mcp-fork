@@ -9,7 +9,15 @@ Examples:
 
 `reading_names` contains exact case-sensitive names, not patterns. Unknown names are listed in missing_readings (not silently discarded). Empty or omitted selection means all visible readings, ordered deterministically. Alias resolution is performed via search_live_devices before this call. A missing device returns found=false, which only describes visibility from the configured endpoint.
 
-The response preserves arbitrary reading names and original string values/timestamps as [value, fhem_timestamp], including null and empty strings, without inferring units or types. It includes source, UTC capture time, TYPE, bounded generic metadata (alias, room, group, model, subType, deviceTypes, comment when present), count, total visible reading_count, selected_reading_count, omitted_reading_count (all visible names not returned on this page), missing_readings and remaining_selected_count (after this page). A true truncated flag means more selected readings exist; follow next_cursor with the same device and selection. Each page is fresh, so values may change; a cursor is invalidated if the selected reading identities or missing-name set change. Reading timestamps are FHEM's own, not the snapshot capture time.
+Each entry of `readings` contains the original FHEM reading content in `value` and its FHEM update time in `fhem_updated_at`. Both fields preserve strings, empty strings and null. For example, a reading whose content is itself a timestamp can look like this:
+
+```json
+{"readings":{"example":{"value":"2026-01-01 09:15:00","fhem_updated_at":"2026-01-01 11:30:00"}}}
+```
+
+Migration from 0.15.0 to 1.0.0: change positional access from `reading[0]` to `reading["value"]` and from `reading[1]` to `reading["fhem_updated_at"]`. Compact detail responses no longer include `reading_value_format`.
+
+The response includes source, UTC capture time, TYPE, bounded generic metadata (alias, room, group, model, subType, deviceTypes, comment when present), count, total visible reading_count, selected_reading_count, omitted_reading_count (all visible names not returned on this page), missing_readings and remaining_selected_count (after this page). A true truncated flag means more selected readings exist; follow next_cursor with the same device and selection. Each page is fresh, so values may change; a cursor is invalidated if the selected reading identities or missing-name set change. Reading timestamps are FHEM's own, not the snapshot capture time.
 
 Limits: 32 MiB raw HTTP response, 15-second socket timeout per request, 12,000 UTF-8 bytes per successful detail payload, 100 readings per page by default (1–200), maximum 50 exact requested names / 2,048 combined UTF-8 bytes, each up to 256 characters. A long value or timestamp is clipped at 1,024 / 128 characters with original lengths in truncated_readings; metadata is clipped at 256 characters and listed in truncated_metadata. The full value remains available through the original full tool, subject to its existing behavior. Page limits never silently omit an oversized first selected entry; errors are explicit.
 
