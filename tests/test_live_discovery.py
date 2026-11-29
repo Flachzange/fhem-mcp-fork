@@ -180,3 +180,90 @@ def test_unconfigured_endpoint_and_mcp_dispatch():
     schema = next(t["inputSchema"] for t in tools if t["name"] == "search_live_devices")
     assert not schema.get("required")
     assert "base_url" not in schema["properties"]
+
+
+def test_exact_metadata_outranks_incidental_reading_and_facets_cover_later_pages():
+    rows = [
+        device("A_stats", "dummy", {"stat_Garden_counter": "16"}, room="System"),
+        device("B_other", "dummy", {"other": "ok"}, room="Garden"),
+        device("Z_source", "dummy", {"unusualProperty": "27.5", "other": "x"}, room="Home,Garden"),
+    ]
+    s = LiveDiscovery(lambda: payload(rows))
+    first = s.search("Garden", limit=1)
+    assert first["matches"][0]["name"] == "B_other"
+    assert first["matches"][0]["match_quality"] == "exact_query_field"
+    assert first["total_matches"] == 3 and first["truncated"]
+    assert dict(first["facets"]["reading"]["entries"])["unusualProperty"] == 1
+    assert dict(first["facets"]["room"]["entries"])["Garden"] == 2
+    assert dict(first["facets"]["reading"]["entries"])["other"] == 2
+    result = s.search("Garden", reading="unusualProperty")
+    assert result["matches"][0]["name"] == "Z_source"
+    assert result["matches"][0]["matched_readings"]["unusualProperty"][0] == "27.5"
+
+
+def test_facet_pages_cover_all_names_without_device_page_bias():
+    rows = [device(f"Sensor_{i}", "dummy", {f"unique{i:03}": "x", "common": "y"},
+                   room="Area,Area", group="G") for i in range(80)]
+    s = LiveDiscovery(lambda: payload(rows))
+    first = s.search(room="Area", limit=1)
+    preview = first["facets"]["reading"]
+    assert preview["distinct"] == 81 and preview["omitted"] > 0
+    assert dict(preview["entries"])["common"] == 80
+    assert first["facets"]["room"]["entries"] == [["Area", 80]]
+    found = {}
+    cursor = None
+    while True:
+        page = s.search(room="Area", facet="reading", limit=13, cursor=cursor)
+        assert page["total_matches"] == 80 and page["total_facet_values"] == 81
+        assert not set(found).intersection(dict(page["entries"]))
+        found.update(page["entries"])
+        cursor = page["next_cursor"]
+        if cursor is None:
+            assert not page["truncated"]
+            break
+    assert found == {"common": 80, **{f"unique{i:03}": 1 for i in range(80)}}
+    with pytest.raises(ValueError, match="stale cursor"):
+        s.search(room="Area", facet="reading", cursor=first["next_cursor"])
+
+
+def test_compact_equivalence_and_format_cursor_binding():
+    s = discovery()
+    full = s.search("wind")
+    compact = s.search("wind", format="compact")
+    assert full["facets"] == compact["facets"]
+    for original, values in zip(full["matches"], compact["devices"], strict=True):
+        row = dict(zip(compact["columns"], values, strict=True))
+        assert row["name"] == original["name"]
+        assert row["match_evidence"] == original["match_evidence"]
+        assert row["match_quality"] == original["match_quality"]
+        assert row["matched_readings"] == original["matched_readings"]
+        assert (list(row["matched_readings"]) or row["other_reading_names"]) == original["reading_names"]
+        assert row["reading_count"] == original["reading_count"]
+    assert len(json.dumps(compact, ensure_ascii=False).encode()) < len(json.dumps(full, ensure_ascii=False).encode())
+    cursor = s.search("wind", format="compact", limit=1)["next_cursor"]
+    assert s.search("wind", format="compact", cursor=cursor)["count"] == 1
+    with pytest.raises(ValueError, match="stale cursor"):
+        s.search("wind", cursor=cursor)
+
+
+def test_facets_and_both_formats_respect_byte_budget():
+    rows = [device(f"Sensor_{i}", "dummy", {f"property_{i}_{j}": "ä" * 500 for j in range(12)},
+                   room="Area") for i in range(60)]
+    s = LiveDiscovery(lambda: payload(rows))
+    for fmt in ("full", "compact"):
+        result = s.search(room="Area", reading="property", format=fmt, limit=50)
+        assert 0 < result["count"] < 50 and result["truncated"]
+        assert len(json.dumps(result, ensure_ascii=False).encode()) <= 12000
+        assert len(json.dumps(result["facets"], ensure_ascii=False).encode()) <= 2000
+    page = s.search(room="Area", facet="reading", limit=50)
+    assert len(json.dumps(page, ensure_ascii=False).encode()) <= 12000
+    assert page["total_facet_values"] == 720
+
+
+def test_facet_and_compact_mcp_dispatch():
+    stdio = StdioMcpServer(config_root=Path("tests/fixtures"))
+    stdio.backend.live_discovery = discovery()
+    for args, key in [({"format": "compact"}, "devices"), ({"facet": "reading"}, "entries")]:
+        response = stdio._handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                           "params": {"name": "search_live_devices", "arguments": args}})
+        assert key in json.loads(response["result"]["content"][0]["text"])
