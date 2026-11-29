@@ -116,7 +116,7 @@ Der Parser ist absichtlich **best-effort**:
 ## Installation
 
 Für den normalen Betrieb wird ausschließlich das veröffentlichte Docker-Image
-`ghcr.io/flachzange/fhem-mcp-fork:0.13.1` verwendet. Wähle abhängig vom MCP-Client
+`ghcr.io/flachzange/fhem-mcp-fork:0.14.0` verwendet. Wähle abhängig vom MCP-Client
 einen der beiden Transportwege.
 
 ### a) stdio
@@ -136,7 +136,7 @@ Read-only-Mount auf den FHEM-Config-Ordner:
         "-i",
         "-v",
         "/ABSOLUTER/PFAD/ZU/DEINEN/FHEM/CONFIGS:/config:ro",
-        "ghcr.io/flachzange/fhem-mcp-fork:0.13.1",
+        "ghcr.io/flachzange/fhem-mcp-fork:0.14.0",
         "--config-root",
         "/config",
         "mcp-stdio"
@@ -259,3 +259,5 @@ The fork can inspect saved FHEM configDB configuration in MariaDB/MySQL without 
 ## Live device and reading discovery (fork)
 
 Use `search_live_devices` to search actual live device names, aliases, metadata and arbitrary reading names without a capability catalog. See [live discovery](docs/live-discovery.md).
+
+For bounded current device details use `get_live_device_compact`; see [compact live details](docs/live-details.md). The original full HTTP tool remains available.

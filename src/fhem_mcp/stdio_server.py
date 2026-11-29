@@ -192,7 +192,7 @@ class StdioMcpServer:
                     "id": req_id,
                     "result": {
                         "protocolVersion": protocol_version,
-                        "serverInfo": {"name": "fhem-mcp", "title": "FHEM Config MCP", "version": "0.13.1"},
+                        "serverInfo": {"name": "fhem-mcp", "title": "FHEM Config MCP", "version": "0.14.0"},
                         "instructions": "FHEM config server with read-only inspection and independently enabled active GET and SET access governed by FHEM authorization.",
                         "capabilities": {"tools": {}},
                     },
@@ -287,6 +287,8 @@ class StdioMcpServer:
             )
         elif tool_name == "search_live_devices":
             payload = self.backend.search_live_devices(**arguments)
+        elif tool_name == "get_live_device_compact":
+            payload = self.backend.get_live_device_compact(**arguments)
         elif tool_name == "get_live_device_http":
             payload = self.backend.get_live_device_http(
                 arguments.get("base_url"),

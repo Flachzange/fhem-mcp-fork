@@ -118,6 +118,13 @@ class GetLiveDeviceHttpArgs(ListLiveLogsHttpArgs):
     device_name: str
 
 
+class CompactLiveDeviceArgs(StrictModel):
+    device_name: str = Field(min_length=1, max_length=256, description="Exact FHEM device name from discovery, not an alias")
+    reading_names: list[str] = Field(default_factory=list, max_length=50, description="Optional exact case-sensitive reading names; empty returns all readings in bounded pages")
+    limit: int = Field(default=100, ge=1, le=200, description="Maximum readings on this page; response size can reduce this")
+    cursor: str | None = Field(default=None, max_length=64, description="Use next_cursor with identical device and reading selection")
+
+
 class SearchLiveDevicesArgs(StrictModel):
     query: str = Field(default="", max_length=200, description="Search actual device names, aliases, metadata and reading names. Use short terms; all terms must match. Empty lists visible devices.")
     room: str = Field(default="", max_length=200, description="Optional exact room name")
@@ -168,6 +175,7 @@ TOOL_DEFINITIONS: dict[str, tuple[str, type[BaseModel]]] = {
     "read_live_log_http": ("Read live FHEM log via HTTP with optional filters", ReadLiveLogHttpArgs),
     "list_live_logs_http": ("List live FHEM logs via HTTP jsonlist2 TYPE=FileLog", ListLiveLogsHttpArgs),
     "search_live_devices": ("Discover live FHEM devices and arbitrary reading names; returns matched reading values/timestamps and evidence, paginated. Search short actual identifiers or aliases, try broader terms when no match. Saved config is not required.", SearchLiveDevicesArgs),
+    "get_live_device_compact": ("Read current values and original timestamps for one exact FHEM device using the configured endpoint. Optional exact reading names; bounded pages with explicit missing names and truncation. No command catalogs or raw definitions.", CompactLiveDeviceArgs),
     "get_live_device_http": ("Get one authoritative live FHEM device snapshot via HTTP jsonlist2", GetLiveDeviceHttpArgs),
     "run_live_get_http": ("Phase 2: run one device-specific FHEM GET when globally enabled", RunLiveGetHttpArgs),
     "run_live_set_http": ("Phase 2: run one device-specific FHEM SET when globally enabled", RunLiveSetHttpArgs),
