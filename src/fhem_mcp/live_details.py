@@ -4,7 +4,7 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 
-from .live_discovery import Inventory, MAX_OUTPUT_BYTES, size
+from .live_discovery import Inventory, MAX_OUTPUT_BYTES, METADATA, append_page, fingerprint_for, page_offset, size
 
 MAX_VALUE_CHARS = 1024
 MAX_TIMESTAMP_CHARS = 128
@@ -16,22 +16,22 @@ DEFAULT_LIMIT = 100
 MAX_LIMIT = 200
 
 
-def validate_selection(reading_names: list[str] | None, limit: int) -> list[str]:
+def validate_selection(names: list[str] | None, limit: int) -> list[str]:
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
         raise ValueError("Live details: limit must be between 1 and 200")
-    if reading_names is None:
+    if names is None:
         return []
-    if not isinstance(reading_names, list) or len(reading_names) > MAX_REQUEST_NAMES:
-        raise ValueError("Live details: reading_names must contain at most 50 names")
-    if any(not isinstance(n, str) or not n or len(n) > MAX_NAME_CHARS for n in reading_names):
-        raise ValueError("Live details: reading names must be nonempty strings up to 256 characters")
-    if sum(len(n.encode("utf-8")) for n in reading_names) > MAX_REQUEST_NAME_BYTES:
-        raise ValueError("Live details: reading_names exceed request size limit")
-    return list(dict.fromkeys(reading_names))
+    if not isinstance(names, list) or len(names) > MAX_REQUEST_NAMES:
+        raise ValueError("Live details: selection must contain at most 50 names")
+    if any(not isinstance(n, str) or not n or len(n) > MAX_NAME_CHARS for n in names):
+        raise ValueError("Live details: names must be nonempty strings up to 256 characters")
+    if sum(len(n.encode("utf-8")) for n in names) > MAX_REQUEST_NAME_BYTES:
+        raise ValueError("Live details: selected names exceed request size limit")
+    return list(dict.fromkeys(names))
 
 
-def compact_live_device(raw: str, device_name: str, reading_names: list[str],
-                        limit: int, cursor: str | None) -> dict:
+def compact_live_device(raw: str, device_name: str, selected_names: list[str],
+                        limit: int, cursor: str | None, attributes: bool = False) -> dict:
     inv = Inventory.parse(raw)
     device = next((d for d in inv.devices if d.name == device_name), None)
     result = {
@@ -46,8 +46,24 @@ def compact_live_device(raw: str, device_name: str, reading_names: list[str],
             raise ValueError("Live details: device no longer visible; restart query")
         return result
 
+    result["attribute_count"] = len(device.attributes)
+    if attributes:
+        requested = sorted(selected_names)
+        selected = sorted(n for n in (requested or device.attributes) if n in device.attributes)
+        missing = sorted(set(requested) - set(selected))
+        chunks = []
+        for name in selected:
+            value = device.attributes[name]
+            for start in range(0, max(1, len(value)), MAX_VALUE_CHARS):
+                chunks.append({"name": name, "offset": start, "length": len(value),
+                               "value": value[start:start + MAX_VALUE_CHARS]})
+        fingerprint = fingerprint_for(["attributes", device_name, requested, chunks])
+        offset = page_offset(cursor, fingerprint, len(chunks))
+        result.update(type=device.device_type, missing_attributes=missing, selected_attribute_count=len(selected))
+        return append_page(result, "attributes", chunks, offset, limit, fingerprint)
+
     names = sorted(device.readings, key=lambda n: (n.casefold(), n))
-    requested = sorted(reading_names, key=lambda n: (n.casefold(), n))
+    requested = sorted(selected_names, key=lambda n: (n.casefold(), n))
     selected = [n for n in requested if n in device.readings] if requested else names
     missing = [n for n in requested if n not in device.readings]
     # A fresh page may have new values; require stable selected identities,
@@ -67,6 +83,8 @@ def compact_live_device(raw: str, device_name: str, reading_names: list[str],
     metadata = {}
     truncated_metadata = []
     for key, value in device.attributes.items():
+        if key not in (*METADATA, "disable"):
+            continue
         metadata[key] = value[:MAX_METADATA_CHARS]
         if len(value) > MAX_METADATA_CHARS:
             truncated_metadata.append(key)

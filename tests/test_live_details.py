@@ -133,3 +133,47 @@ def test_dispatch_schema_and_legacy_unchanged():
         }
     with pytest.raises(ValueError, match="active-runtime-base-url"):
         stdio.backend.get_live_device_compact("ExampleSensor")
+
+
+def test_attribute_view_reconstructs_values_and_reports_missing_names():
+    s = server()
+    device = row()
+    value = "🌡" * 4200
+    device["Attributes"].update(custom=value, disable="1", empty="")
+    with patch.object(s, "_fetch_bound_jsonlist2", return_value=payload(device)):
+        assert s.get_live_device_compact("ExampleSensor")["metadata"]["disable"] == "1"
+        result = s.get_live_device_compact("ExampleSensor", attribute_names=[])
+        assert result["attribute_count"] == result["selected_attribute_count"] == 5
+        seen = ""
+        cursor = None
+        while True:
+            page = s.get_live_device_compact("ExampleSensor", attribute_names=["custom", "Missing"],
+                                             cursor=cursor, limit=2)
+            assert page["missing_attributes"] == ["Missing"]
+            assert len(json.dumps(page, ensure_ascii=False).encode()) <= 12000
+            for chunk in page["attributes"]:
+                assert chunk["offset"] == len(seen) and chunk["length"] == len(value)
+                seen += chunk["value"]
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+        assert seen == value
+        with pytest.raises(ValueError):
+            s.get_live_device_compact("ExampleSensor", ["state"], attribute_names=[])
+
+
+def test_disabled_filter_precedes_limit_and_facets():
+    s = server()
+    rows = [row("A"), row("B"), row("C")]
+    rows[0]["Attributes"].update(disable="1", room="DisabledOnly")
+    rows[1]["Attributes"]["disable"] = "0"
+    with patch.object(s, "_fetch_bound_jsonlist2", return_value=payload(*rows)):
+        result = s.search_live_devices(limit=1)
+        assert result["matches"][0]["name"] == "B"
+        assert result["total_matches"] == 2 and result["scanned_devices"] == 3
+        assert s.search_live_devices(facet="room")["entries"] == [["Sample", 2]]
+        diagnostic = s.search_live_devices(include_disabled=True, format="compact", limit=1)
+        first = dict(zip(diagnostic["columns"], diagnostic["devices"][0], strict=True))
+        assert diagnostic["total_matches"] == 3 and first["name"] == "A" and first["disable"] == "1"
+        with pytest.raises(ValueError, match="stale cursor"):
+            s.search_live_devices(cursor=result["next_cursor"], include_disabled=True)

@@ -120,12 +120,14 @@ class GetLiveDeviceHttpArgs(ListLiveLogsHttpArgs):
 
 class CompactLiveDeviceArgs(StrictModel):
     device_name: str = Field(min_length=1, max_length=256, description="Exact FHEM device name from discovery, not an alias")
+    attribute_names: list[str] | None = Field(default=None, max_length=50, description="Attribute view: [] returns all visible attributes, or supply exact attribute names. Omit for readings. Follow next_cursor for remaining values or chunks.")
     reading_names: list[str] = Field(default_factory=list, max_length=50, description="Optional exact case-sensitive reading names; empty returns all readings in bounded pages")
-    limit: int = Field(default=100, ge=1, le=200, description="Maximum readings on this page; response size can reduce this")
+    limit: int = Field(default=100, ge=1, le=200, description="Maximum readings or attribute chunks on this page; response size can reduce this")
     cursor: str | None = Field(default=None, max_length=64, description="Use next_cursor with identical device and reading selection")
 
 
 class SearchLiveDevicesArgs(StrictModel):
+    include_disabled: bool = Field(default=False, description="Include devices with disable=1 for diagnostics. Default search excludes them.")
     query: str = Field(default="", max_length=200, description="Search actual device names, aliases, metadata and reading names. Use short terms; all terms must match. Empty lists visible devices.")
     room: str = Field(default="", max_length=200, description="Exact FHEM room assignment. Use this for a known room instead of putting it in query.")
     group: str = Field(default="", max_length=200, description="Exact FHEM group assignment, if known.")
