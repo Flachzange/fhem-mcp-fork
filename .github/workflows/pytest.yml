@@ -2,6 +2,7 @@ name: pytest-and-publish
 
 on:
   push:
+    branches: [main, testing]
   pull_request:
 
 concurrency:
@@ -33,6 +34,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
@@ -48,12 +51,10 @@ jobs:
     needs: test
     strategy:
       fail-fast: false
+      # PRs need only the AMD64 build used by the smoke tests.
+      # Both architectures remain mandatory for image publication.
       matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-latest
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"platform":"linux/amd64","runner":"ubuntu-latest"}]' || '[{"platform":"linux/amd64","runner":"ubuntu-latest"},{"platform":"linux/arm64","runner":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -103,7 +104,7 @@ jobs:
             type=raw,value=testing,enable=${{ github.ref == 'refs/heads/testing' }}
             type=sha,prefix=sha-
 
-      - name: Build local amd64 image for Trivy scan
+      - name: Build local amd64 image for smoke tests
         if: matrix.platform == 'linux/amd64'
         uses: docker/build-push-action@v7
         with:
@@ -111,12 +112,14 @@ jobs:
           file: ./Dockerfile
           load: true
           platforms: linux/amd64
+          cache-from: type=gha,scope=fhem-mcp-amd64
+          cache-to: type=gha,scope=fhem-mcp-amd64,mode=max
           tags: |
             local/fhem-mcp:trivy-scan
             ghcr.io/flachzange/fhem-mcp-fork:${{ steps.version.outputs.value }}
 
       - name: Run Trivy scan
-        if: matrix.platform == 'linux/amd64'
+        if: matrix.platform == 'linux/amd64' && github.event_name == 'push'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: local/fhem-mcp:trivy-scan
@@ -173,21 +176,12 @@ jobs:
         run: docker compose down
 
       - name: Archive Trivy scan results
-        if: matrix.platform == 'linux/amd64' && always()
+        if: matrix.platform == 'linux/amd64' && github.event_name == 'push' && always()
         uses: actions/upload-artifact@v7
         with:
           name: trivy-results
           path: trivy-results.sarif
           if-no-files-found: warn
-
-      - name: Build image (no push on PR/feature branches)
-        if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/testing')
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          push: false
-          platforms: ${{ matrix.platform }}
 
       - name: Build and push by digest (main/testing)
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing')
@@ -197,6 +191,9 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=fhem-mcp-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+          # AMD64 already exported the build cache during the local build.
+          cache-to: ${{ matrix.platform == 'linux/arm64' && 'type=gha,scope=fhem-mcp-arm64,mode=max' || '' }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
 
