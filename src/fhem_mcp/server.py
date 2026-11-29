@@ -16,9 +16,10 @@ from time import monotonic
 from urllib.parse import ParseResult, quote_plus, urlparse
 import re
 from urllib.request import BaseHandler, HTTPRedirectHandler, HTTPSHandler, Request, build_opener, urlopen
-from typing import Literal
+from typing import Any, Literal
 
 from .models import FhemAttribute, FhemDevice, FhemEvent
+from .configdb import ConfigDB, SOURCE as CONFIGDB_SOURCE
 from .output_mapper import device_to_compact, rows_to_table
 from .output_models import LiveGetResultDto, LiveSetResultDto, RawLogPageDto, ResponseMetaDto
 from .parser import FhemConfigParser, IncludeDirective
@@ -52,6 +53,7 @@ class FhemMcpServer:
         active_runtime_base_url: str | None = None,
     ) -> None:
         self.config_root = config_root.resolve()
+        self.configdb = ConfigDB.from_env()
         self.parser = FhemConfigParser()
         self.enable_get = enable_get
         self.enable_set = enable_set
@@ -62,6 +64,15 @@ class FhemMcpServer:
         if active_runtime_base_url is not None:
             self._validate_live_base_url(active_runtime_base_url)
         self.active_runtime_base_url = active_runtime_base_url
+
+    def _database_source(self, relative_path: str | None) -> ConfigDB | None:
+        if relative_path == CONFIGDB_SOURCE:
+            if self.configdb is None:
+                raise ValueError('configDB source is not configured')
+            return self.configdb
+        if relative_path is None:
+            return self.configdb
+        return None
 
     def _resolve_in_root(self, relative_path: str) -> Path:
         target = (self.config_root / relative_path).resolve()
@@ -1235,6 +1246,9 @@ class FhemMcpServer:
         limit: int | None = None,
         cursor: str | None = None,
     ) -> list[dict[str, object]] | dict[str, object]:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.list_devices(format, include_source, limit, cursor)
         file_path = self._resolve_in_root(relative_path)
         self._ensure_cfg_file(file_path)
         devices = self._collect_devices_recursive(file_path)
@@ -1270,6 +1284,9 @@ class FhemMcpServer:
         include_source: bool = False,
         include_raw: bool = False,
     ) -> dict[str, object] | None:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.get_device(device_name, format, include_source, include_raw)
         file_path = self._resolve_in_root(relative_path)
         self._ensure_cfg_file(file_path)
         devices = self._collect_devices_recursive(file_path)
@@ -1285,10 +1302,16 @@ class FhemMcpServer:
             )
         return self._serialize_device(device)
 
-    def list_groups(self, relative_path: str | None = None, group_name: str | None = None) -> dict[str, list[str]]:
+    def list_groups(self, relative_path: str | None = None, group_name: str | None = None) -> dict[str, Any]:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.list_dimension('group', group_name)
         return self._list_attr_values(relative_path=relative_path, attr_name="group", value_filter=group_name)
 
-    def list_rooms(self, relative_path: str | None = None) -> dict[str, list[str]]:
+    def list_rooms(self, relative_path: str | None = None) -> dict[str, Any]:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.list_dimension('room')
         return self._list_attr_values(relative_path=relative_path, attr_name="room")
 
     def _list_attr_values(self, relative_path: str | None, attr_name: str, value_filter: str | None = None) -> dict[str, list[str]]:
@@ -1309,7 +1332,10 @@ class FhemMcpServer:
                         out[token].append(dev.name)
         return dict(sorted(out.items()))
 
-    def list_attributes(self, relative_path: str, device_name: str | None = None) -> dict[str, list[dict[str, object]]]:
+    def list_attributes(self, relative_path: str, device_name: str | None = None) -> Any:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.list_attributes(device_name)
         file_path = self._resolve_in_root(relative_path)
         self._ensure_cfg_file(file_path)
         devices = self._collect_devices_recursive(file_path)
@@ -1328,7 +1354,10 @@ class FhemMcpServer:
             ]
         return results
 
-    def find_devices_by_attr(self, relative_path: str, attribute: str, value: str | None = None) -> list[dict[str, object]]:
+    def find_devices_by_attr(self, relative_path: str, attribute: str, value: str | None = None) -> Any:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.find_by_attr(attribute, value)
         file_path = self._resolve_in_root(relative_path)
         self._ensure_cfg_file(file_path)
         devices = self._collect_devices_recursive(file_path)
@@ -1352,7 +1381,10 @@ class FhemMcpServer:
                 break
         return found
 
-    def find_devices_by_type(self, relative_path: str, device_type: str) -> list[dict[str, object]]:
+    def find_devices_by_type(self, relative_path: str, device_type: str) -> Any:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.find_by_type(device_type)
         file_path = self._resolve_in_root(relative_path)
         self._ensure_cfg_file(file_path)
         devices = self._collect_devices_recursive(file_path)
@@ -1396,7 +1428,10 @@ class FhemMcpServer:
             )
         return includes
 
-    def list_config_summary(self, relative_path: str | None = None) -> dict[str, object]:
+    def list_config_summary(self, relative_path: str | None = None) -> Any:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.summary()
         devices = self._devices_from_optional_path(relative_path)
         type_counts: dict[str, int] = {}
         room_count = 0
@@ -1428,7 +1463,10 @@ class FhemMcpServer:
             "line_range": {"start": line_min, "end": line_max},
         }
 
-    def search_config(self, pattern: str, relative_path: str | None = None) -> list[dict[str, object]]:
+    def search_config(self, pattern: str, relative_path: str | None = None) -> Any:
+        db = self._database_source(relative_path)
+        if db is not None:
+            return db.search(pattern)
         files: list[Path]
         if relative_path is None:
             files, _ = self._safe_resolve_cfg_files()
@@ -1454,6 +1492,8 @@ class FhemMcpServer:
                     )
         return matches
     def validate_config(self, relative_path: str | None = None) -> dict[str, list[dict[str, object]]]:
+        if relative_path == CONFIGDB_SOURCE or (relative_path is None and self.configdb is not None):
+            raise ValueError('configDB: file validation is not supported; specify a .cfg file')
         files: list[Path]
         errors: list[dict[str, object]] = []
         if relative_path is None:
@@ -1541,6 +1581,8 @@ class FhemMcpServer:
         return {"errors": errors}
 
     def get_device_full(self, device_name: str) -> dict[str, object] | None:
+        if self.configdb is not None:
+            return self.configdb.get_device(device_name)
         files, _ = self._safe_resolve_cfg_files()
         best_device: FhemDevice | None = None
         merged_attrs: list[FhemAttribute] = []
