@@ -1,6 +1,6 @@
 services:
   fhem-mcp-http:
-    image: ghcr.io/flachzange/fhem-mcp-fork:0.14.0
+    image: ghcr.io/flachzange/fhem-mcp-fork:0.15.0
     entrypoint:
       - mcp-proxy
     command:

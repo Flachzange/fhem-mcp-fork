@@ -83,7 +83,7 @@ Der stdio-Server kann ebenfalls direkt aus GHCR gestartet werden:
 ```bash
 docker run --rm -i \
   -v "$FHEM_CONFIG_PATH:/config:ro" \
-  ghcr.io/flachzange/fhem-mcp-fork:0.14.0 --config-root /config mcp-stdio
+  ghcr.io/flachzange/fhem-mcp-fork:0.15.0 --config-root /config mcp-stdio
 ```
 
 Ein vollständiger Bridge-Smoke-Test wird in CI ausgeführt. Lokal kann er nach

@@ -1,6 +1,7 @@
 """Generic, bounded discovery over the actual visible FHEM runtime inventory."""
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -16,6 +17,10 @@ MAX_OUTPUT_BYTES = 12_000
 MAX_READING_NAMES = 24
 MAX_READING_MATCHES = 8
 MAX_VALUE_CHARS = 512
+FACET_FIELDS = ("reading", "room", "group", "device_type")
+FACET_PREVIEW_BYTES = 2000
+COMPACT_COLUMNS = ["name", "type", "alias", "room", "group", "match_evidence", "match_quality",
+                   "matched_readings", "other_reading_names", "reading_count", "omissions"]
 METADATA = ("alias", "room", "group", "model", "subType", "deviceTypes", "comment")
 
 
@@ -118,6 +123,7 @@ class Match:
     score: int
     evidence: list[str]
     reading_names: list[str]
+    quality: str
 
     def result(self) -> dict:
         d = self.device
@@ -136,6 +142,7 @@ class Match:
         result = {
             "name": d.name, "type": d.device_type,
             "match_evidence": self.evidence[:8],
+            "match_quality": self.quality,
             "matched_readings": values,
             "matched_reading_count": len(self.reading_names),
             "reading_names": displayed_names,
@@ -154,6 +161,16 @@ class Match:
         if shortened:
             result["truncated_metadata"] = shortened
         return result
+
+    def compact_result(self) -> list:
+        r = self.result()
+        omissions = {k: r[k] for k in (
+            "omitted_reading_names", "omitted_matched_readings", "omitted_match_evidence",
+            "truncated_reading_values", "truncated_metadata") if r.get(k)}
+        return [r["name"], r["type"], r.get("alias"), r.get("room"), r.get("group"),
+                r["match_evidence"], r["match_quality"], r["matched_readings"],
+                [] if r["matched_readings"] else r["reading_names"],
+                r["reading_count"], omissions]
 
 
 def match_device(d: Device, query: str, room: str, group: str, reading: str, device_type: str) -> Match | None:
@@ -210,21 +227,110 @@ def match_device(d: Device, query: str, room: str, group: str, reading: str, dev
         evidence.append("filter:group")
     if device_type:
         evidence.append("filter:type")
+    # Rank lexical specificity, not the presumed semantic role of a module.
+    # Room/group assignments are individual attribute values, not a single string.
+    exact_fields = [k for k, v in normalized_fields.items()
+                    if query and v == normalized_query]
+    for k in ("room", "group"):
+        if query and exact_dimension(d.attributes.get(k, ""), query) and k not in exact_fields:
+            exact_fields.append(k)
+    evidence += [f"exact:metadata:{k}" for k in exact_fields]
+    evidence += [f"exact:reading:{k}" for k in matched
+                 if (query and normalized_readings[k] == normalized_query)
+                 or (reading and normalized_readings[k] == normalized_reading)]
     if query and query == d.name:
-        score = 1100
+        score, quality = 1100, "literal_identity"
     elif query and normalized_query in {normalized_fields["name"], normalized_fields.get("alias", "")}:
-        score = 1000
-    elif matched:
-        score = 500 + min(49, max(len(reading_hits[k]) for k in matched) * 10)
-        if any(normalized_readings[k] == normalized_query for k in matched):
-            score += 50
-        if reading and any(normalized_readings[k] == normalized_reading for k in matched):
-            score += 100
-    elif query_terms and set(query_terms) <= field_hits["name"]:
-        score = 200
+        score, quality = 1000, "normalized_identity"
+    elif reading and any(normalized_readings[k] == normalized_reading for k in matched):
+        score, quality = 900, "exact_reading_filter"
+    elif exact_fields or exact_readings:
+        score, quality = 800, "exact_query_field"
+    elif query_terms and (any(set(query_terms) <= hits for hits in field_hits.values())
+                          or any(set(query_terms) <= reading_hits[k] for k in eligible)):
+        score, quality = 400, "all_query_tokens_in_field"
+        # Only within the same non-exact lexical tier, prefer usable values
+        # over name-only hits. Never outrank an exact field on this basis.
+        score += int(bool(matched))
+    elif query_terms:
+        score, quality = 200, "query_tokens_across_fields"
     else:
-        score = 100
-    return Match(d, score, evidence, matched)
+        score, quality = 100, "filters_only"
+    return Match(d, score, evidence, matched, quality)
+
+
+def facet_counts(matches: list[Match]) -> dict[str, Counter]:
+    counts = {k: Counter() for k in FACET_FIELDS}
+    for match in matches:
+        d = match.device
+        counts["reading"].update(d.readings.keys())
+        for key in ("room", "group"):
+            counts[key].update({v.strip() for v in d.attributes.get(key, "").split(",") if v.strip()})
+        if d.device_type:
+            counts["device_type"].update([d.device_type])
+    return counts
+
+
+def facet_preview(counts: dict[str, Counter]) -> dict:
+    # Alternate common and uncommon values. This is a sample, not a
+    # semantic ranking. Full alphabetical facet pages are always available.
+    result = {k: {"distinct": len(c), "entries": [], "omitted": len(c)}
+              for k, c in counts.items()}
+    for key, counter in counts.items():
+        common = sorted(counter, key=lambda n: (-counter[n], n.casefold(), n))
+        rare = sorted(counter, key=lambda n: (counter[n], n.casefold(), n))
+        candidates = list(dict.fromkeys(n for pair in zip(common, rare) for n in pair))
+        for name in candidates:
+            entry = result[key]
+            if len(entry["entries"]) >= (12 if key == "reading" else 6):
+                break
+            entry["entries"].append([name, counter[name]])
+            entry["omitted"] -= 1
+            if size(result) > FACET_PREVIEW_BYTES:
+                entry["entries"].pop()
+                entry["omitted"] += 1
+    return result
+
+
+def page_offset(cursor: str | None, fingerprint: str, total: int) -> int:
+    if cursor is None:
+        return 0
+    if not isinstance(cursor, str) or len(cursor) > 64:
+        raise ValueError("Live discovery: invalid or stale cursor; restart search")
+    prefix, sep, position = cursor.rpartition(":")
+    if not sep or prefix != fingerprint or not position.isascii() or not position.isdecimal() or len(position) > 8:
+        raise ValueError("Live discovery: invalid or stale cursor; restart search")
+    offset = int(position)
+    if offset >= total:
+        raise ValueError("Live discovery: cursor outside result set")
+    return offset
+
+
+def fingerprint_for(value: object) -> str:
+    return sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()[:24]
+
+
+def append_page(result: dict, key: str, entries: list, offset: int, limit: int,
+                fingerprint: str) -> dict:
+    total = len(entries)
+    result[key] = []
+    result.update(count=0, truncated=offset < total, next_cursor=None)
+    for entry in entries[offset:offset + limit]:
+        result[key].append(entry)
+        count = len(result[key])
+        end = offset + count
+        result.update(count=count, truncated=end < total,
+                      next_cursor=f"{fingerprint}:{end}" if end < total else None)
+        if size(result) > MAX_OUTPUT_BYTES:
+            result[key].pop()
+            break
+    count = len(result[key])
+    end = offset + count
+    result.update(count=count, truncated=end < total,
+                  next_cursor=f"{fingerprint}:{end}" if end < total else None)
+    if (not count and offset < total) or size(result) > MAX_OUTPUT_BYTES:
+        raise ValueError("Live discovery: first result exceeds response budget; narrow search or use exact detail tool")
+    return result
 
 
 class LiveDiscovery:
@@ -239,25 +345,20 @@ class LiveDiscovery:
         return self._inventory
 
     def search(self, query: str = "", room: str = "", group: str = "", reading: str = "",
-               device_type: str = "", limit: int = 10, cursor: str | None = None) -> dict:
+               device_type: str = "", limit: int = 10, cursor: str | None = None,
+               format: str = "full", facet: str | None = None) -> dict:
         selectors = (query, room, group, reading, device_type)
         if any(not isinstance(v, str) or len(v) > 200 or (v and not normalize(v)) for v in selectors):
             raise ValueError("Live discovery: selectors must be text up to 200 characters")
         if type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError("Live discovery: limit must be between 1 and 50")
+        if format not in ("full", "compact") or (facet is not None and facet not in FACET_FIELDS):
+            raise ValueError("Live discovery: invalid format or facet")
         inv = self.inventory()
         matches = [m for d in inv.devices if
                    (m := match_device(d, query, room, group, reading, device_type)) is not None]
         matches.sort(key=lambda m: (-m.score, m.device.name.casefold(), m.device.name))
-        fingerprint = sha256(json.dumps([selectors, [m.device.name for m in matches]], ensure_ascii=False).encode()).hexdigest()[:24]
-        offset = 0
-        if cursor is not None:
-            prefix, sep, position = cursor.rpartition(":")
-            if not sep or prefix != fingerprint or not position.isascii() or not position.isdecimal() or len(position) > 8:
-                raise ValueError("Live discovery: invalid or stale cursor; restart search")
-            offset = int(position)
-            if offset >= len(matches):
-                raise ValueError("Live discovery: cursor outside result set")
+        counts = facet_counts(matches)
         result = {
             "source": "live_fhem_http",
             "coverage": "Devices and readings visible to the configured FHEMWEB endpoint; ignored/hidden or unauthorized data may be absent.",
@@ -265,19 +366,39 @@ class LiveDiscovery:
             "snapshot_age_seconds": round(monotonic() - inv.captured_monotonic, 3),
             "scanned_devices": len(inv.devices),
             "total_matches": len(matches),
-            "matches": [],
-            "count": 0, "truncated": False, "next_cursor": None,
-            "reading_value_format": ["value", "fhem_timestamp"],
         }
+        if facet is not None:
+            counter = counts[facet]
+            names = sorted(counter, key=lambda n: (n.casefold(), n))
+            fingerprint = fingerprint_for([selectors, "facet", facet, names])
+            offset = page_offset(cursor, fingerprint, len(names))
+            result.update(facet=facet, total_facet_values=len(names),
+                          columns=["value", "device_count"])
+            return append_page(result, "entries", [[n, counter[n]] for n in names],
+                               offset, limit, fingerprint)
+        fingerprint = fingerprint_for([selectors, format, [m.device.name for m in matches]])
+        offset = page_offset(cursor, fingerprint, len(matches))
+        result.update(facets=facet_preview(counts), reading_value_format=["value", "fhem_timestamp"])
+        if format == "compact":
+            result["columns"] = COMPACT_COLUMNS
+        # Build only the requested slice, not the full set of device payloads.
+        # The page helper needs the logical total for pagination.
+        key = "devices" if format == "compact" else "matches"
+        result[key] = []
+        result.update(count=0, truncated=offset < len(matches), next_cursor=None)
         for m in matches[offset:offset + limit]:
-            entry = m.result()
-            if size(result) + size(entry) + 200 > MAX_OUTPUT_BYTES:
+            entry = m.compact_result() if format == "compact" else m.result()
+            result[key].append(entry)
+            end = offset + len(result[key])
+            result.update(count=len(result[key]), truncated=end < len(matches),
+                          next_cursor=f"{fingerprint}:{end}" if end < len(matches) else None)
+            if size(result) > MAX_OUTPUT_BYTES:
+                result[key].pop()
                 break
-            result["matches"].append(entry)
-        count = len(result["matches"])
-        if count == 0 and offset < len(matches):
-            raise ValueError("Live discovery: first matching device exceeds response budget; use exact detail tool")
+        count = len(result[key])
         end = offset + count
         result.update(count=count, truncated=end < len(matches),
                       next_cursor=f"{fingerprint}:{end}" if end < len(matches) else None)
+        if (not count and offset < len(matches)) or size(result) > MAX_OUTPUT_BYTES:
+            raise ValueError("Live discovery: first matching device exceeds response budget; use exact detail tool")
         return result

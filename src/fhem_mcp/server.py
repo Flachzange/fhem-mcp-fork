@@ -979,8 +979,9 @@ class FhemMcpServer:
 
     def search_live_devices(self, query: str = "", room: str = "", group: str = "",
                             reading: str = "", device_type: str = "", limit: int = 10,
-                            cursor: str | None = None) -> dict[str, Any]:
-        return self.live_discovery.search(query, room, group, reading, device_type, limit, cursor)
+                            cursor: str | None = None, format: str = "full",
+                            facet: str | None = None) -> dict[str, Any]:
+        return self.live_discovery.search(query, room, group, reading, device_type, limit, cursor, format, facet)
 
     def get_live_device_compact(self, device_name: str, reading_names: list[str] | None = None,
                                 limit: int = 100, cursor: str | None = None) -> dict[str, Any]:

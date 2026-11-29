@@ -127,12 +127,14 @@ class CompactLiveDeviceArgs(StrictModel):
 
 class SearchLiveDevicesArgs(StrictModel):
     query: str = Field(default="", max_length=200, description="Search actual device names, aliases, metadata and reading names. Use short terms; all terms must match. Empty lists visible devices.")
-    room: str = Field(default="", max_length=200, description="Optional exact room name")
-    group: str = Field(default="", max_length=200, description="Optional exact group name")
-    reading: str = Field(default="", max_length=200, description="Optional reading-name search; no predefined capabilities")
+    room: str = Field(default="", max_length=200, description="Exact FHEM room assignment. Use this for a known room instead of putting it in query.")
+    group: str = Field(default="", max_length=200, description="Exact FHEM group assignment, if known.")
+    reading: str = Field(default="", max_length=200, description="Actual reading-name search, all terms on the same reading. Use for a sought property; exact or token matches return values and timestamps.")
     device_type: str = Field(default="", max_length=200, description="Optional exact FHEM module TYPE")
     limit: int = Field(default=10, ge=1, le=50)
-    cursor: str | None = Field(default=None, max_length=64, description="Use next_cursor from previous identical query")
+    cursor: str | None = Field(default=None, max_length=64, description="Use next_cursor with identical filters and format or facet")
+    format: Literal["full", "compact"] = Field(default="full", description="Use compact for more devices within the context budget; columns describe each row.")
+    facet: Literal["reading", "room", "group", "device_type"] | None = Field(default=None, description="Return a paged list of actual values and device counts across ALL matching devices, instead of device rows. Omit for normal search.")
 
 
 class ActiveRuntimeHttpArgs(StrictModel):
@@ -174,7 +176,7 @@ TOOL_DEFINITIONS: dict[str, tuple[str, type[BaseModel]]] = {
     "read_live_config_http": ("Read one live FHEM config via HTTP cmd=style edit", ReadLiveConfigHttpArgs),
     "read_live_log_http": ("Read live FHEM log via HTTP with optional filters", ReadLiveLogHttpArgs),
     "list_live_logs_http": ("List live FHEM logs via HTTP jsonlist2 TYPE=FileLog", ListLiveLogsHttpArgs),
-    "search_live_devices": ("Discover live FHEM devices and arbitrary reading names; returns matched reading values/timestamps and evidence, paginated. Search short actual identifiers or aliases, try broader terms when no match. Saved config is not required.", SearchLiveDevicesArgs),
+    "search_live_devices": ("Discover live FHEM devices and actual reading names. Prefer structured room/group/reading filters for area/property queries; query searches short names, aliases and metadata/reading tokens. Use format=compact for broad searches. Returned matched readings already include values and timestamps; no redundant detail call needed. Facets summarize ALL matches, including later pages; use facet=reading/room/group/device_type to explore actual names and refine. Ranking is lexical evidence, not measurement relevance. Follow next_cursor or refine when truncated; use exact device/reading names for detail queries.", SearchLiveDevicesArgs),
     "get_live_device_compact": ("Read current values and original timestamps for one exact FHEM device using the configured endpoint. Optional exact reading names; bounded pages with explicit missing names and truncation. No command catalogs or raw definitions.", CompactLiveDeviceArgs),
     "get_live_device_http": ("Get one authoritative live FHEM device snapshot via HTTP jsonlist2", GetLiveDeviceHttpArgs),
     "run_live_get_http": ("Phase 2: run one device-specific FHEM GET when globally enabled", RunLiveGetHttpArgs),

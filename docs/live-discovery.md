@@ -8,7 +8,9 @@ Arguments (all optional):
 - reading: reading-name terms, all on the same reading; requires an actual matching reading.
 - device_type: exact module TYPE.
 - limit: 1–50, default 10.
-- cursor: next_cursor from an identical search.
+- cursor: next_cursor from an identical search (same format/facet and filters).
+- format: full (default, existing per-device object schema) or compact (columns and device rows).
+- facet: reading, room, group or device_type; return paged distinct actual values and device counts instead of device rows.
 
 Examples:
 - {"query":"wind"}
@@ -17,7 +19,11 @@ Examples:
 - {"query":"cat"}
 - {"room":"Basement","reading":"temperature"}
 
-An exact device name or alias ranks first; actual reading hits rank above non-exact metadata-only hits. With an explicit reading filter, exact reading identifiers rank above composite reading names within the reading-match tier, regardless of module type. A device may match several fields. Reading-name matches return values and original FHEM timestamps, not inferred units or measurement interpretations. When readings match, only their bounded list of names and values is returned; unrelated names are counted as omitted. Device identity and other matches without reading evidence retain a bounded list of available names; use get_live_device_http for full details. German/English synonym inference belongs to the LLM; try alternative short terms, not a mandatory taxonomy.
+Ranking is lexical, not semantic: literal/normalized identity first; then exact explicit reading filter, exact query field (reading or metadata including individual room/group assignments), all query tokens in one field, then tokens across fields. Only among non-exact single-field token matches, prefer a match with reading evidence over a name-only match. No module or freshness exclusions. match_quality labels the strongest tier. Exact evidence is appended to the existing bounded evidence list when available. Matching readings retain original value/timestamp pairs; when no reading matches, a bounded list of available reading names is shown. Use get_live_device_compact for exact device details. No hardcoded capabilities, reading mappings or synonyms.
+
+Every device page includes a bounded facets summary across the entire matched device set, before pagination. Each facet has distinct, entries ([value, device_count]), and omitted counts. The preview alternates frequent and uncommon names, deterministically; it is not a semantic ranking and does not guarantee any particular value appears. Reading counts include each device once, and count all its reading names, not just matching readings. Rooms/groups count distinct literal assignments per device. A facet-only request such as {"query":"Example","facet":"reading","limit":50} returns alphabetical pages of all actual names and counts; use next_cursor with unchanged selectors and facet. Device and facet cursors cannot be interchanged. Facet cursors are bound to the ordered facet value names; counts can change between snapshots.
+
+Compact output contains columns and devices instead of matches. Each row has the documented columns in order; matched_readings is a map from exact names to value/timestamp pairs; other_reading_names is only populated when there are no matched readings. Names for matched readings are the keys of matched_readings. Omissions contains the same nonzero omission counts and truncation lists as full output; absent omission keys mean zero/none. The matched reading count is the number of keys plus omitted_matched_readings. Metadata null means not present in the projected fields. The full response remains default, with additive match_quality and facets fields and revised ordering. The entire payload (including facet previews and cursor) stays within 12,000 UTF-8 bytes; facet previews use at most 2,000 bytes. Large responses may yield fewer rows than limit. No claim of completeness beyond the configured endpoint.
 
 Response includes source, coverage, snapshot capture time and age, number scanned, number matched, pagination, and per-device evidence, reading names and matching values. Omission counts and truncated values are explicit. A zero result only describes the visible endpoint and the actual search terms, not proof that data does not exist. Hidden, ignored and unauthorized devices/readings may be absent. Reading timestamps may be old even in a fresh snapshot.
 

@@ -85,6 +85,8 @@ def _build_parser() -> argparse.ArgumentParser:
     discovery.add_argument("--device-type", default="")
     discovery.add_argument("--limit", type=int, default=10)
     discovery.add_argument("--cursor", default=None)
+    discovery.add_argument("--format", choices=["full", "compact"], default="full")
+    discovery.add_argument("--facet", choices=["reading", "room", "group", "device_type"], default=None)
 
     compact = sub.add_parser("get_live_device_compact", help="Read compact current details for one exact device")
     compact.add_argument("device_name")
@@ -264,7 +266,7 @@ def main() -> None:
         )
     elif args.command == "search_live_devices":
         result = server.search_live_devices(args.query, args.room, args.group, args.reading,
-                                            args.device_type, args.limit, args.cursor)
+                                            args.device_type, args.limit, args.cursor, args.format, args.facet)
     elif args.command == "get_live_device_compact":
         result = server.get_live_device_compact(args.device_name, args.reading_names, args.limit, args.cursor)
     elif args.command == "get_live_device_http":
