@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fhem-mcp"
-version = "0.11.3"
+version = "0.12.0"
 description = "Phase 1 skeleton MCP server for safe, read-only FHEM config access"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = ["fastmcp>=2.0", "pydantic>=2.7"]
+dependencies = ["fastmcp>=2.0", "pydantic>=2.7", "PyMySQL>=1.1,<2"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

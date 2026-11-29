@@ -1,12 +1,13 @@
 services:
   fhem-mcp-http:
-    image: ghcr.io/flachzange/fhem-mcp-fork:0.11.3
+    image: ghcr.io/flachzange/fhem-mcp-fork:0.12.0
     entrypoint:
       - mcp-proxy
     command:
       - --host=0.0.0.0
       - --port=8000
       - --no-stateless
+      - --pass-environment
       - --
       - fhem-mcp
       - --config-root

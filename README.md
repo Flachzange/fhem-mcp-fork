@@ -116,7 +116,7 @@ Der Parser ist absichtlich **best-effort**:
 ## Installation
 
 Für den normalen Betrieb wird ausschließlich das veröffentlichte Docker-Image
-`ghcr.io/flachzange/fhem-mcp-fork:0.11.3` verwendet. Wähle abhängig vom MCP-Client
+`ghcr.io/flachzange/fhem-mcp-fork:0.12.0` verwendet. Wähle abhängig vom MCP-Client
 einen der beiden Transportwege.
 
 ### a) stdio
@@ -136,7 +136,7 @@ Read-only-Mount auf den FHEM-Config-Ordner:
         "-i",
         "-v",
         "/ABSOLUTER/PFAD/ZU/DEINEN/FHEM/CONFIGS:/config:ro",
-        "ghcr.io/flachzange/fhem-mcp-fork:0.11.3",
+        "ghcr.io/flachzange/fhem-mcp-fork:0.12.0",
         "--config-root",
         "/config",
         "mcp-stdio"
@@ -251,3 +251,7 @@ Logs bleiben absichtlich Rohtext: Treffer werden weder normalisiert noch zusamme
 ```
 
 Die Pagination beginnt bei den neuesten Treffern. Cursor sind opak und an die konkrete Trefferzeile sowie die verwendeten Filter gebunden; bei Logrotation, verändertem Anker oder geänderter Abfrage wird ein veralteter Cursor abgelehnt. Innerhalb jeder Seite bleiben Treffer und Kontext chronologisch geordnet. `context_lines` ergänzt originale Nachbarzeilen und kann deshalb dazu führen, dass `returned_lines` größer als `returned_matches` ist. Die Reduktion entsteht ausschließlich durch Filter, Zeitfenster, Limit und Pagination; nicht durch eine verlustbehaftete Umformatierung. FHEM überträgt die Logdatei derzeit weiterhin vollständig zum MCP-Server, der sie anschließend lokal filtert.
+
+## Optional configDB source (fork)
+
+The fork can inspect saved FHEM configDB configuration in MariaDB/MySQL without exporting a file. See [configDB setup and tool contracts](docs/configdb.md). Runtime readings still come from live FHEM.

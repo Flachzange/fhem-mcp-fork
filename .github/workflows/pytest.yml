@@ -11,6 +11,20 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-fixture-only
+          MARIADB_ROOT_HOST: '%'
+          MARIADB_DATABASE: configDB
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -26,6 +40,8 @@ jobs:
           pip install -e .[dev]
 
       - name: Run pytest
+        env:
+          FHEM_MCP_TEST_MARIADB_PORT: ${{ job.services.mariadb.ports[3306] }}
         run: pytest -q
 
   docker:
