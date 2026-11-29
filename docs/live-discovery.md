@@ -4,6 +4,7 @@ The additive read-only MCP tool `search_live_devices` uses the FHEMWEB endpoint 
 
 Arguments (all optional):
 - query: text terms across device name, alias, room, group, module TYPE, model, subType, deviceTypes, comment and actual reading names. All terms must match somewhere; case-insensitive exact identifier or complete token matching, with separator and camelCase splitting. Arbitrary prefixes/substrings are not matched (e.g. wind does not match Window). No hardcoded capabilities or synonyms.
+- All discovery selectors compare German umlauts and their spellings ae/oe/ue equivalently in both directions, including within compound identifiers. Names and values in results keep their FHEM spelling. A literal device name ranks first.
 - room / group: one exact assignment per filter.
 - reading: reading-name terms, all on the same reading; requires an actual matching reading.
 - include_disabled: defaults to false. A device with the exact FHEM attribute `disable=1` is excluded before ranking, counts, facets and pagination. Set true to include it for diagnostics. Direct detail lookup remains available by exact name.

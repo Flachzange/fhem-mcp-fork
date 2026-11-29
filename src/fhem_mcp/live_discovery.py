@@ -9,6 +9,7 @@ import json
 import re
 from time import monotonic
 from typing import Callable
+import unicodedata
 
 CACHE_SECONDS = 5
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
@@ -25,14 +26,21 @@ COMPACT_COLUMNS = ["name", "type", "alias", "room", "group", "match_evidence", "
 METADATA = ("alias", "room", "group", "model", "subType", "deviceTypes", "comment")
 
 
+UMLAUT_EXPANSIONS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
+
+
 def normalize(value: str) -> str:
-    return "".join(c for c in value.casefold() if c.isalnum())
+    folded = unicodedata.normalize("NFC", value).casefold()
+    if not folded.isascii():
+        folded = folded.translate(UMLAUT_EXPANSIONS)
+    return "".join(c for c in folded if c.isalnum())
 
 
 def terms(value: str) -> list[str]:
     # Split normal text and camelCase without a language/device-specific dictionary.
-    value = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", value)
-    value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value)
+    value = unicodedata.normalize("NFC", value)
+    value = re.sub(r"(?<=[A-ZÄÖÜẞ])(?=[A-ZÄÖÜẞ][a-zäöüß])", " ", value)
+    value = re.sub(r"(?<=[a-zäöüß0-9])(?=[A-ZÄÖÜẞ])", " ", value)
     return list(dict.fromkeys(normalize(v) for v in re.split(r"[\W_]+", value) if normalize(v)))
 
 
