@@ -22,7 +22,7 @@ FACET_FIELDS = ("reading", "room", "group", "device_type")
 FACET_PREVIEW_BYTES = 2000
 COMPACT_COLUMNS = ["name", "type", "alias", "room", "group", "match_evidence", "match_quality",
                    "matched_readings", "other_reading_names", "reading_count", "omissions",
-                   "attribute_count", "matched_attributes", "disable"]
+                   "attribute_count", "matched_attributes", "disable", "device_state"]
 METADATA = ("alias", "room", "group", "model", "subType", "deviceTypes", "comment")
 
 
@@ -133,18 +133,21 @@ class Match:
     evidence: list[str]
     reading_names: list[str]
     quality: str
+    include_state: bool
 
     def result(self) -> dict:
         d = self.device
         names = sorted(d.readings, key=str.casefold)
         chosen = self.reading_names[:MAX_READING_MATCHES]
-        values = {}
         clipped_values = []
-        for name in chosen:
+
+        def reading_pair(name: str) -> list[str | None]:
             value, timestamp = d.readings[name]
-            values[name] = [clipped(value), clipped(timestamp, 128)]
             if (value is not None and len(value) > MAX_VALUE_CHARS) or (timestamp is not None and len(timestamp) > 128):
                 clipped_values.append(name)
+            return [clipped(value), clipped(timestamp, 128)]
+
+        values = {name: reading_pair(name) for name in chosen}
         # Values already identify the matching readings. Do not fill the remaining
         # name budget with unrelated readings unless discovery found no reading hit.
         displayed_names = chosen if chosen else names[:MAX_READING_NAMES]
@@ -159,6 +162,8 @@ class Match:
             "omitted_reading_names": len(names) - len(displayed_names),
             "omitted_matched_readings": len(self.reading_names) - len(chosen),
         }
+        if self.include_state:
+            result["device_state"] = values["state"] if "state" in values else reading_pair("state")
         matched_keys = {item.removeprefix("metadata:") for item in self.evidence if item.startswith("metadata:")}
         result["attribute_count"] = len(d.attributes)
         result["matched_attributes"] = {k: clipped(d.attributes[k]) for k in METADATA
@@ -185,7 +190,8 @@ class Match:
         return [r["name"], r["type"], r.get("alias"), r.get("room"), r.get("group"),
                 r["match_evidence"], r["match_quality"], r["matched_readings"],
                 [] if r["matched_readings"] else r["reading_names"],
-                r["reading_count"], omissions, r["attribute_count"], r["matched_attributes"], r.get("disable")]
+                r["reading_count"], omissions, r["attribute_count"], r["matched_attributes"], r.get("disable"),
+                r.get("device_state")]
 
 
 def match_device(d: Device, query: str, room: str, group: str, reading: str, device_type: str) -> Match | None:
@@ -271,7 +277,10 @@ def match_device(d: Device, query: str, room: str, group: str, reading: str, dev
         score, quality = 200, "query_tokens_across_fields"
     else:
         score, quality = 100, "filters_only"
-    return Match(d, score, evidence, matched, quality)
+    include_state = bool(query_terms) and not reading and "state" in d.readings and any(
+        set(query_terms) <= field_hits.get(key, set()) for key in ("name", "alias")
+    )
+    return Match(d, score, evidence, matched, quality, include_state)
 
 
 def facet_counts(matches: list[Match]) -> dict[str, Counter]:

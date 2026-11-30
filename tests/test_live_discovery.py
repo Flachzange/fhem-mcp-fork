@@ -295,3 +295,26 @@ def test_facet_and_compact_mcp_dispatch():
         response = stdio._handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                            "params": {"name": "search_live_devices", "arguments": args}})
         assert key in json.loads(response["result"]["content"][0]["text"])
+
+
+def test_device_state_for_direct_identity_searches():
+    rows = [
+        device("Probe_A", "dummy", {"state": "ready"}),
+        device("B", "dummy", {"state": "idle"}, alias="Probe B"),
+        device("Monitor", "dummy", {"stat_Probe": "1", "state": "running"}),
+        device("Probe_C", "dummy"),
+    ]
+    service = LiveDiscovery(lambda: payload(rows))
+    full = service.search("Probe")["matches"]
+    compact = service.search("Probe", format="compact")
+    states = {"Probe_A": "ready", "B": "idle"}
+    for hit, values in zip(full, compact["devices"], strict=True):
+        row = dict(zip(compact["columns"], values, strict=True))
+        expected = states.get(hit["name"])
+        if expected:
+            assert hit["device_state"] == [expected, "2026-01-01 00:00:00"]
+            assert hit["matched_readings"] == {}
+        else:
+            assert "device_state" not in hit
+        assert row["device_state"] == hit.get("device_state")
+    assert all("device_state" not in hit for hit in service.search("Probe", reading="state")["matches"])

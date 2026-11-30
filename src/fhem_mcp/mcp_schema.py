@@ -181,6 +181,7 @@ TOOL_DEFINITIONS: dict[str, tuple[str, type[BaseModel]]] = {
     "search_live_devices": (
         "Discover live devices and readings. Use short query terms for names, aliases and metadata or reading tokens. "
         "Use structured room/group/reading filters for area or property searches. "
+        "For name or alias searches without a reading filter, device_state gives the device’s own state reading and timestamp when available. "
         "Each matched_readings entry gives a value and timestamp from the device in that row. "
         "A reference to another device in a reading name establishes no state for the referenced device. "
         "If a relevant device lists a property only in reading_names (other_reading_names in compact rows), "
