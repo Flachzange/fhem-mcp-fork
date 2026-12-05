@@ -1017,23 +1017,10 @@ class FhemMcpServer:
         timeout = 15.0
         token = self._fetch_fwcsrf_http_no_redirects(base_url, timeout, None, None, None)
 
-        # A renamed/replaced device must not accidentally turn this passive
-        # tool into another module's GET. Check exact identity and TYPE on
-        # every request using the existing passive jsonlist2 interface.
-        query = [f"cmd={quote_plus(f'jsonlist2 {target}')}", "XHR=1"]
-        if token:
-            query.append(f"fwcsrf={quote_plus(token)}")
-        raw = self._http_get_text_no_redirects(
-            self._build_live_request(base_url, query), timeout, None, None, None,
-            max_bytes=MAX_RESPONSE_BYTES,
-        )
-        devices = self._parse_jsonlist2_response(raw, "SemanticLayer target", strict_results=True)
-        if (len(devices) != 1 or devices[0].get("Name") != target
-                or not isinstance(devices[0].get("Internals"), dict)
-                or devices[0]["Internals"].get("TYPE") != "SemanticLayer"):
-            raise ValueError("Configured SemanticLayer device not found or wrong TYPE")
-
-        command = f"get {target} search " + " ".join(f"{key}={value}" for key, value in filters.items())
+        # FHEM's dedicated command has its own allowedCommands permission
+        # and verifies the exact SemanticLayer type in the same child snapshot.
+        # No general GET or preliminary jsonlist2 device lookup is needed.
+        command = f"semanticSearch {target} " + " ".join(f"{key}={value}" for key, value in filters.items())
         query = [f"cmd={quote_plus(command)}", "XHR=1", "asyncCmd=1"]
         if token:
             query.append(f"fwcsrf={quote_plus(token)}")

@@ -208,7 +208,7 @@ TOOL_DEFINITIONS: dict[str, tuple[str, type[BaseModel]]] = {
         SearchLiveDevicesArgs,
     ),
     "search_semantic_readings": (
-        "Discover classified reading metadata from the operator-configured FHEM SemanticLayer. "
+        "Discover classified reading metadata from the operator-configured FHEM SemanticLayer via its dedicated semanticSearch command. "
         "Use exact case-sensitive semantic selectors, not natural-language queries. For a measured temperature "
         "use property=temperature and role=measurement; distinguish the subject from the property when known. "
         "All filters are ANDed. Results are reading identities and source-backed metadata, NOT current values. "

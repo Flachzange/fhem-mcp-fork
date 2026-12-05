@@ -106,7 +106,7 @@ GET ist nicht universell nebenwirkungsfrei; SET verändert den FHEM-Laufzeitzust
 
 ### Optionale semantische Reading-Suche
 
-Mit dem separaten, experimentellen [FHEM SemanticLayer](https://github.com/Flachzange/FHEM_SemanticLayer) (schemaVersion 1 mit `search`) kann FHEM die technische Bedeutung klassifizierter Readings liefern. Ohne zusätzliche Konfiguration bleibt das Tool `search_semantic_readings` deaktiviert und wird nicht in der MCP-Toolliste angeboten.
+Mit dem separaten, experimentellen [FHEM SemanticLayer](https://github.com/Flachzange/FHEM_SemanticLayer) (schemaVersion 1 mit `semanticSearch`) kann FHEM die technische Bedeutung klassifizierter Readings liefern. Ohne zusätzliche Konfiguration bleibt das Tool `search_semantic_readings` deaktiviert und wird nicht in der MCP-Toolliste angeboten.
 
 ```bash
 fhem-mcp --config-root /config \
@@ -115,7 +115,7 @@ fhem-mcp --config-root /config \
   mcp-stdio
 ```
 
-Der Betreiber gibt den exakten Namen des definierten SemanticLayer-Devices vor. Kein URL-/Geräte-Override im Tool; keine allgemeinen GET- oder SET-Berechtigungen im MCP-Server erforderlich. Der vorhandene passive HTTP-Transport (ohne MCP-seitige Zugangsdaten, mit dynamischem CSRF und ohne Redirects) prüft den Zieltyp per `jsonlist2` vor jedem Aufruf und sendet ausschließlich `get <device> search ...` mit `XHR=1&asyncCmd=1`. Die Typprüfung ist keine atomare Sperre gegen gleichzeitige administrative Geräteänderungen. FHEM muss auf dem fest gebundenen, vertrauenswürdigen Endpoint `jsonlist2` und den SemanticLayer-GET erlauben. Die native Schnittstelle benötigt aktuell globale Geräteberechtigung; keine Aufweichung einer gerätebeschränkten FHEM-ACL. Die Operator-Freigabe ersetzt keine FHEM-Autorisierung. Allgemeine `--enable-get` und `--enable-set` bleiben unabhängig deaktiviert.
+Der Betreiber gibt den exakten Namen des definierten SemanticLayer-Devices vor. Kein URL-/Geräte-Override im Tool; keine allgemeinen GET- oder SET-Berechtigungen im MCP-Server erforderlich. Der vorhandene passive HTTP-Transport (ohne MCP-seitige Zugangsdaten, mit dynamischem CSRF und ohne Redirects) sendet ausschließlich `semanticSearch <device> ...` mit `XHR=1&asyncCmd=1`. Das native FHEM-Kommando prüft Zielname und Modultyp in demselben Kindprozess, in dem das Inventar ausgewertet wird. Es dispatcht keine allgemeinen Geräte-GETs. Eine bislang auf `jsonlist2` beschränkte FHEMWEB-Instanz benötigt zusätzlich die Berechtigung `semanticSearch`, also `allowedCommands jsonlist2,semanticSearch`; kein `get`, `set` oder Perl freigeben. Die native Schnittstelle benötigt aktuell globale Geräteberechtigung; keine Aufweichung einer gerätebeschränkten FHEM-ACL. Die Operator-Freigabe ersetzt keine FHEM-Autorisierung. Allgemeine `--enable-get` und `--enable-set` bleiben unabhängig deaktiviert. Erforderlich ist ein SemanticLayer mit dem eigenständigen Kommando `semanticSearch`; ältere GET-only-Versionen werden nicht automatisch als Fallback angesprochen.
 
 Beispiel für einen MCP-Toolaufruf:
 

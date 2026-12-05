@@ -30,8 +30,7 @@ def page(offset=0, limit=10, total=1):
 
 
 @contextmanager
-def endpoint(*, target_type="SemanticLayer", target_name="Metadata", search_body=None,
-             redirect_at=None, total=1):
+def endpoint(*, search_body=None, redirect_at=None, total=1):
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -39,7 +38,7 @@ def endpoint(*, target_type="SemanticLayer", target_name="Metadata", search_body
             query = parse_qs(urlparse(self.path).query)
             calls.append(query)
             cmd = query.get("cmd", [""])[0]
-            stage = "token" if not cmd else ("identity" if cmd.startswith("jsonlist2 ") else "search")
+            stage = "token" if not cmd else "search"
             if stage == redirect_at:
                 self.send_response(302)
                 self.send_header("Location", "/redirected")
@@ -47,10 +46,9 @@ def endpoint(*, target_type="SemanticLayer", target_name="Metadata", search_body
                 return
             if stage == "token":
                 body = ""
-            elif stage == "identity":
-                body = json.dumps({"Results": [{"Name": target_name, "Internals": {"TYPE": target_type}}]})
             else:
-                args = dict(token.split("=", 1) for token in cmd.split()[3:])
+                assert cmd.startswith("semanticSearch Metadata "), cmd
+                args = dict(token.split("=", 1) for token in cmd.split()[2:])
                 body = search_body if search_body is not None else json.dumps(
                     page(int(args["offset"]), int(args["limit"]), total))
             self.send_response(200)
@@ -87,8 +85,7 @@ def test_fixed_async_request_and_pagination():
         assert first == page(limit=1, total=2)
         assert calls == [
             {"XHR": ["1"]},
-            {"cmd": ["jsonlist2 Metadata"], "XHR": ["1"], "fwcsrf": ["fixture-csrf"]},
-            {"cmd": ["get Metadata search property=temperature subject=domesticHotWater role=measurement type=BDKM room=Wärme offset=0 limit=1"],
+            {"cmd": ["semanticSearch Metadata property=temperature subject=domesticHotWater role=measurement type=BDKM room=Wärme offset=0 limit=1"],
              "XHR": ["1"], "asyncCmd": ["1"], "fwcsrf": ["fixture-csrf"]},
         ]
         last = s.search_semantic_readings(property="temperature", limit=1, offset=first["nextOffset"])
@@ -130,25 +127,18 @@ def test_bad_arguments_never_contact_fhem(kwargs):
         assert not calls
 
 
-@pytest.mark.parametrize("kwargs", [{"target_type": "dummy"}, {"target_name": "Other"}])
-def test_wrong_target_never_sends_get(kwargs):
-    with endpoint(**kwargs) as (url, calls):
-        with pytest.raises(ValueError, match="wrong TYPE"):
-            server(url).search_semantic_readings(property="temperature")
-        assert len(calls) == 2
-
-
-@pytest.mark.parametrize("stage", ["token", "identity", "search"])
+@pytest.mark.parametrize("stage", ["token", "search"])
 def test_redirects_rejected(stage):
     with endpoint(redirect_at=stage) as (url, calls):
         with pytest.raises(OSError):
             server(url).search_semantic_readings(property="temperature")
-        assert len(calls) == {"token": 1, "identity": 2, "search": 3}[stage]
+        assert len(calls) == {"token": 1, "search": 2}[stage]
 
 
 @pytest.mark.parametrize("body", [
     "SemanticLayer requires unrestricted device authorization",
-    "Unknown argument search", "<html>error</html>",
+    "Unknown command semanticSearch", "Forbidden command semanticSearch.",
+    "SemanticLayer: target not available", "<html>error</html>",
     json.dumps({"schemaVersion": 2, "matches": []}),
     json.dumps({**page(), "returned": 0}),
     json.dumps({**page(), "nextOffset": 1}),
