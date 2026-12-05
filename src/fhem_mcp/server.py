@@ -22,6 +22,7 @@ from .models import FhemAttribute, FhemDevice, FhemEvent
 from .configdb import ConfigDB, SOURCE as CONFIGDB_SOURCE
 from .live_discovery import LiveDiscovery, MAX_RESPONSE_BYTES
 from .live_details import compact_live_device, validate_selection
+from .mcp_schema import SearchSemanticReadingsArgs
 from .output_mapper import device_to_compact, rows_to_table
 from .output_models import LiveGetResultDto, LiveSetResultDto, RawLogPageDto, ResponseMetaDto
 from .parser import FhemConfigParser, IncludeDirective
@@ -53,6 +54,7 @@ class FhemMcpServer:
         enable_get: bool = False,
         enable_set: bool = False,
         active_runtime_base_url: str | None = None,
+        semantic_device: str | None = None,
     ) -> None:
         self.config_root = config_root.resolve()
         self.configdb = ConfigDB.from_env()
@@ -66,6 +68,12 @@ class FhemMcpServer:
         if active_runtime_base_url is not None:
             self._validate_live_base_url(active_runtime_base_url)
         self.active_runtime_base_url = active_runtime_base_url
+        if semantic_device is not None:
+            if active_runtime_base_url is None:
+                raise ValueError("Semantic search requires --active-runtime-base-url")
+            if len(semantic_device) > 256 or self._validate_live_device_name(semantic_device) != semantic_device:
+                raise ValueError("semantic_device must be an exact literal FHEM device name")
+        self.semantic_device = semantic_device
         self.live_discovery = LiveDiscovery(self._fetch_live_inventory)
 
     def _database_source(self, relative_path: str | None) -> ConfigDB | None:
@@ -982,6 +990,83 @@ class FhemMcpServer:
                             cursor: str | None = None, format: str = "full",
                             facet: str | None = None, include_disabled: bool = False) -> dict[str, Any]:
         return self.live_discovery.search(query, room, group, reading, device_type, limit, cursor, format, facet, include_disabled)
+
+    def search_semantic_readings(
+        self, property: str | None = None, subject: str | None = None,
+        role: str | None = None, device_type: str | None = None,
+        room: str | None = None, offset: int = 0, limit: int = 10,
+    ) -> dict[str, Any]:
+        # This is an opt-in fixed read-only SemanticLayer operation, NOT
+        # general Phase 2 GET permission or an agent-selected endpoint/device.
+        if self.semantic_device is None or self.active_runtime_base_url is None:
+            raise ValueError("Semantic search is disabled; configure --semantic-device and --active-runtime-base-url")
+        selectors = SearchSemanticReadingsArgs(
+            property=property, subject=subject, role=role, device_type=device_type,
+            room=room, offset=offset, limit=limit,
+        ).model_dump(exclude_none=True)
+        filters = {"type" if k == "device_type" else k: v for k, v in selectors.items()}
+        # Fullmatch at the command boundary, including direct Python callers.
+        # Neither command delimiters nor extra tokens can be introduced.
+        for key, value in filters.items():
+            if isinstance(value, str):
+                pattern = r"[\w.-]+(?:->[\w.-]+)*" if key == "room" else r"[A-Za-z0-9_.-]+"
+                if re.fullmatch(pattern, value) is None:
+                    raise ValueError("Invalid literal semantic selector")
+        target = self.semantic_device
+        base_url = self.active_runtime_base_url
+        timeout = 15.0
+        token = self._fetch_fwcsrf_http_no_redirects(base_url, timeout, None, None, None)
+
+        # FHEM's dedicated command has its own allowedCommands permission
+        # and verifies the exact SemanticLayer type in the same child snapshot.
+        # No general GET or preliminary jsonlist2 device lookup is needed.
+        command = f"semanticSearch {target} " + " ".join(f"{key}={value}" for key, value in filters.items())
+        query = [f"cmd={quote_plus(command)}", "XHR=1", "asyncCmd=1"]
+        if token:
+            query.append(f"fwcsrf={quote_plus(token)}")
+        raw = self._http_get_text_no_redirects(
+            self._build_live_request(base_url, query), timeout, None, None, None,
+            max_bytes=64 * 1024,
+        )
+        try:
+            result = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            # FHEM GET errors are often HTTP 200 text, not empty results.
+            # Do not echo arbitrary error bodies into the agent context.
+            raise ValueError("SemanticLayer search returned no valid JSON; check module version and FHEM authorization") from exc
+        return self._validate_semantic_response(result, offset, limit)
+
+    @staticmethod
+    def _validate_semantic_response(result: object, offset: int, limit: int) -> dict[str, Any]:
+        error = "Unexpected SemanticLayer search response"
+        if not isinstance(result, dict) or type(result.get("schemaVersion")) is not int or result["schemaVersion"] != 1:
+            raise ValueError(error)
+        if not isinstance(result.get("profile"), str) or not isinstance(result.get("matches"), list):
+            raise ValueError(error)
+        for key in ("totalMatches", "returned", "offset", "limit"):
+            if type(result.get(key)) is not int or result[key] < 0:
+                raise ValueError(error)
+        total, returned = result["totalMatches"], result["returned"]
+        if (result["offset"] != offset or result["limit"] != limit
+                or returned != len(result["matches"])
+                or returned != min(limit, max(0, total - offset))):
+            raise ValueError(error)
+        next_offset = offset + returned if offset + returned < total else None
+        if result.get("nextOffset") != next_offset or (next_offset is not None and type(result["nextOffset"]) is not int):
+            raise ValueError(error)
+        for match in result["matches"]:
+            if (not isinstance(match, dict) or not isinstance(match.get("device"), str)
+                    or not match["device"] or not isinstance(match.get("type"), str)
+                    or not isinstance(match.get("attributes"), dict)
+                    or not isinstance(match.get("point"), dict)):
+                raise ValueError(error)
+            point = match["point"]
+            if point.get("status") != "partial" or any(
+                not isinstance(point.get(key), str) or not point[key]
+                for key in ("reading", "property", "role", "source")
+            ):
+                raise ValueError(error)
+        return result
 
     def get_live_device_compact(self, device_name: str, reading_names: list[str] | None = None,
                                 limit: int = 100, cursor: str | None = None,

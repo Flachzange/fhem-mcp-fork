@@ -83,7 +83,7 @@ Der stdio-Server kann ebenfalls direkt aus GHCR gestartet werden:
 ```bash
 docker run --rm -i \
   -v "$FHEM_CONFIG_PATH:/config:ro" \
-  ghcr.io/flachzange/fhem-mcp-fork:2.2.0 --config-root /config mcp-stdio
+  ghcr.io/flachzange/fhem-mcp-fork:2.3.0 --config-root /config mcp-stdio
 ```
 
 Ein vollständiger Bridge-Smoke-Test wird in CI ausgeführt. Lokal kann er nach
@@ -93,3 +93,7 @@ dem Start innerhalb des Containers ausgeführt werden:
 docker compose exec -T fhem-mcp-http \
   python - http://127.0.0.1:8000 < scripts/smoke_streamable_http.py
 ```
+
+## Optionale SemanticLayer-Integration
+
+Für einen bereits an einen vertrauenswürdigen FHEMWEB-Endpunkt gebundenen MCP-Server kann der Betreiber vor `mcp-stdio` die zusätzlichen Startargumente `--semantic-device SemanticMetadata` (tatsächlicher Gerätename) setzen. `--active-runtime-base-url` muss gesetzt sein. Die Standard-Compose-Konfiguration bleibt unverändert; die Bridge reicht die Argumente an den stdio-Server weiter. Die bestehenden Sicherheitsgrenzen bleiben bestehen. Die optionale semantische Suche benötigt keine allgemeine Freischaltung von GET oder SET im MCP-Server, aber die native FHEM-Autorisierung bleibt erforderlich: `allowedCommands jsonlist2,semanticSearch` für einen zuvor auf `jsonlist2` beschränkten Endpoint; allgemeine `get`-Berechtigung ist nicht erforderlich. Alle übrigen Berechtigungen bleiben unverändert. Siehe README für Filter, Ausgabe und Einschränkungen.
