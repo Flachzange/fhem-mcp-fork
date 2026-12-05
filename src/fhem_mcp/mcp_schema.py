@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class StrictModel(BaseModel):
@@ -139,6 +139,23 @@ class SearchLiveDevicesArgs(StrictModel):
     facet: Literal["reading", "room", "group", "device_type"] | None = Field(default=None, description="Return a paged list of actual values and device counts across ALL matching devices, instead of device rows. Omit for normal search.")
 
 
+class SearchSemanticReadingsArgs(StrictModel):
+    # Exact identifiers, not arbitrary FHEM command fragments or devspecs.
+    property: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$", description="Exact semantic property, e.g. temperature, contactState, handlePosition")
+    subject: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$", description="Exact observed subject, if classified, e.g. domesticHotWater or outdoorAir")
+    role: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$", description="Exact role, e.g. measurement, setpoint or state")
+    device_type: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$", description="Exact FHEM module TYPE")
+    room: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[\w.-]+(?:->[\w.-]+)*$", description="Exact, case-sensitive, whitespace-free FHEM room label, including hierarchy if applicable")
+    offset: int = Field(default=0, ge=0, le=999999999, strict=True, description="Use nextOffset with identical selectors; pages are fresh snapshots")
+    limit: int = Field(default=10, ge=1, le=50, strict=True)
+
+    @model_validator(mode="after")
+    def validate_selectors(self) -> "SearchSemanticReadingsArgs":
+        if self.property is None and self.subject is None and self.role is None:
+            raise ValueError("At least one of property, subject or role is required")
+        return self
+
+
 class ActiveRuntimeHttpArgs(StrictModel):
     device_name: str
     fwcsrf: str | None = None
@@ -189,6 +206,17 @@ TOOL_DEFINITIONS: dict[str, tuple[str, type[BaseModel]]] = {
         "Use compact format for broad searches. Facets cover all matches; explore names with facet=reading/room/group/device_type. "
         "Ranking reflects lexical evidence. Follow next_cursor or refine a truncated search. Use exact names for detail queries.",
         SearchLiveDevicesArgs,
+    ),
+    "search_semantic_readings": (
+        "Discover classified reading metadata from the operator-configured FHEM SemanticLayer. "
+        "Use exact case-sensitive semantic selectors, not natural-language queries. For a measured temperature "
+        "use property=temperature and role=measurement; distinguish the subject from the property when known. "
+        "All filters are ANDed. Results are reading identities and source-backed metadata, NOT current values. "
+        "Read exact returned device and point.reading with get_live_device_compact for the current value/time. "
+        "Disabled devices may be present; inspect attributes.disable. Follow nextOffset for remaining matches. "
+        "No matches does not prove absence: semantic classification is incomplete; use search_live_devices "
+        "for unknown selectors or unclassified data. Each page is a new FHEM snapshot.",
+        SearchSemanticReadingsArgs,
     ),
     "get_live_device_compact": ("Read details for one exact FHEM device. Each reading contains value (reading content) and fhem_updated_at (FHEM update time). Optional exact reading names; bounded pages with explicit missing names and truncation. No command catalogs or raw definitions.", CompactLiveDeviceArgs),
     "get_live_device_http": ("Get one authoritative live FHEM device snapshot via HTTP jsonlist2", GetLiveDeviceHttpArgs),

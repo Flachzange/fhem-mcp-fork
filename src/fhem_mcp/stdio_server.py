@@ -27,6 +27,7 @@ class StdioMcpServer:
     enable_get: bool = False
     enable_set: bool = False
     active_runtime_base_url: str | None = None
+    semantic_device: str | None = None
     SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
     DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
@@ -36,6 +37,7 @@ class StdioMcpServer:
             enable_get=self.enable_get,
             enable_set=self.enable_set,
             active_runtime_base_url=self.active_runtime_base_url,
+            semantic_device=self.semantic_device,
         )
 
     def run(self, instream: BinaryIO | TextIO, outstream: BinaryIO | TextIO) -> None:
@@ -164,7 +166,8 @@ class StdioMcpServer:
         return body.decode("utf-8", errors="replace")
 
     def _tools(self) -> list[dict[str, Any]]:
-        return build_tool_list()
+        return [tool for tool in build_tool_list()
+                if tool['name'] != 'search_semantic_readings' or self.semantic_device is not None]
 
     def _handle_request(self, request: dict[str, Any]) -> dict[str, Any]:
         req_id = request["id"]
@@ -192,7 +195,7 @@ class StdioMcpServer:
                     "id": req_id,
                     "result": {
                         "protocolVersion": protocol_version,
-                        "serverInfo": {"name": "fhem-mcp", "title": "FHEM Config MCP", "version": "2.2.0"},
+                        "serverInfo": {"name": "fhem-mcp", "title": "FHEM Config MCP", "version": "2.3.0"},
                         "instructions": "FHEM config server with read-only inspection and independently enabled active GET and SET access governed by FHEM authorization.",
                         "capabilities": {"tools": {}},
                     },
@@ -287,6 +290,8 @@ class StdioMcpServer:
             )
         elif tool_name == "search_live_devices":
             payload = self.backend.search_live_devices(**arguments)
+        elif tool_name == "search_semantic_readings":
+            payload = self.backend.search_semantic_readings(**arguments)
         elif tool_name == "get_live_device_compact":
             payload = self.backend.get_live_device_compact(**arguments)
         elif tool_name == "get_live_device_http":

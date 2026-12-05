@@ -104,6 +104,27 @@ Nach der globalen Aktivierung übernimmt FHEM die Autorisierung. MCP-Aufrufer k�
 
 GET ist nicht universell nebenwirkungsfrei; SET verändert den FHEM-Laufzeitzustand ausdrücklich. Beide sind **active runtime access**. `get_live_device_http` bleibt davon getrennt und liefert ausschließlich einen passiven `jsonlist2`-Snapshot. Andere FHEM-Kommandos wie `delete`, `shutdown`, `rereadcfg`, `define` oder `attr` werden nicht angeboten.
 
+### Optionale semantische Reading-Suche
+
+Mit dem separaten, experimentellen [FHEM SemanticLayer](https://github.com/Flachzange/FHEM_SemanticLayer) (schemaVersion 1 mit `search`) kann FHEM die technische Bedeutung klassifizierter Readings liefern. Ohne zusätzliche Konfiguration bleibt das Tool `search_semantic_readings` deaktiviert und wird nicht in der MCP-Toolliste angeboten.
+
+```bash
+fhem-mcp --config-root /config \
+  --active-runtime-base-url http://fhem.example:8089/fhem \
+  --semantic-device SemanticMetadata \
+  mcp-stdio
+```
+
+Der Betreiber gibt den exakten Namen des definierten SemanticLayer-Devices vor. Kein URL-/Geräte-Override im Tool; keine allgemeinen GET- oder SET-Berechtigungen im MCP-Server erforderlich. Der vorhandene passive HTTP-Transport (ohne MCP-seitige Zugangsdaten, mit dynamischem CSRF und ohne Redirects) prüft den Zieltyp per `jsonlist2` vor jedem Aufruf und sendet ausschließlich `get <device> search ...` mit `XHR=1&asyncCmd=1`. Die Typprüfung ist keine atomare Sperre gegen gleichzeitige administrative Geräteänderungen. FHEM muss auf dem fest gebundenen, vertrauenswürdigen Endpoint `jsonlist2` und den SemanticLayer-GET erlauben. Die native Schnittstelle benötigt aktuell globale Geräteberechtigung; keine Aufweichung einer gerätebeschränkten FHEM-ACL. Die Operator-Freigabe ersetzt keine FHEM-Autorisierung. Allgemeine `--enable-get` und `--enable-set` bleiben unabhängig deaktiviert.
+
+Beispiel für einen MCP-Toolaufruf:
+
+```json
+{"property":"temperature","subject":"domesticHotWater","role":"measurement"}
+```
+
+Mindestens einer der Filter property, subject oder role ist erforderlich. Optional: device_type, room (ein exaktes Raumlabel ohne Leerzeichen; Hierarchien mit ->), offset und limit (Standard 10, maximal 50). Alle Filter werden exakt und case-sensitive in FHEM ausgewertet; keine eigene Semantik oder Rangfolge im MCP. Die native Antwort `schemaVersion=1` wird strukturell geprüft und unverändert zurückgegeben: `profile`, `totalMatches`, `returned`, `offset`, `limit`, `matches` (device, type, attributes, point) und gegebenenfalls `nextOffset`. Das Tool liefert keine Livewerte. Anschließend mit `get_live_device_compact` das konkrete Device und `point.reading` abfragen. Deaktivierte Geräte können enthalten sein (attributes.disable beachten); unklassifizierte Readings bleiben über die bisherige Suche zugänglich. Null Treffer beweisen nicht das Fehlen einer Messgröße. Seiten sind unabhängige Snapshots. Die HTTP-Antwort ist auf 64 KiB begrenzt; bei Größenfehlern limit reduzieren. Textfehler von FHEM, fehlendes Modul, ACL-Verweigerung oder inkompatible JSON-Struktur werden nicht als leere Trefferliste ausgegeben.
+
 ## Parser-Verhalten
 
 Der Parser ist absichtlich **best-effort**:
@@ -116,7 +137,7 @@ Der Parser ist absichtlich **best-effort**:
 ## Installation
 
 Für den normalen Betrieb wird ausschließlich das veröffentlichte Docker-Image
-`ghcr.io/flachzange/fhem-mcp-fork:2.2.0` verwendet. Wähle abhängig vom MCP-Client
+`ghcr.io/flachzange/fhem-mcp-fork:2.3.0` verwendet. Wähle abhängig vom MCP-Client
 einen der beiden Transportwege.
 
 ### a) stdio
@@ -136,7 +157,7 @@ Read-only-Mount auf den FHEM-Config-Ordner:
         "-i",
         "-v",
         "/ABSOLUTER/PFAD/ZU/DEINEN/FHEM/CONFIGS:/config:ro",
-        "ghcr.io/flachzange/fhem-mcp-fork:2.2.0",
+        "ghcr.io/flachzange/fhem-mcp-fork:2.3.0",
         "--config-root",
         "/config",
         "mcp-stdio"
